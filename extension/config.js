@@ -2,8 +2,16 @@
 (function (global) {
   'use strict';
 
-  global.SentinelXConfig = {
+  const SX = (global.SentinelX = global.SentinelX || {});
+
+  const CONFIG = {
     BACKEND_URL: 'http://localhost:8000',
-    API_KEY: ''
+    KEY_HEADER_NAME: 'X-API-Key',
+    API_KEY: '',
+    REQUEST_TIMEOUT_MS: 4000,
+    SNIPPET_MAX: 500
   };
+
+  SX.CONFIG = CONFIG;
+  global.SentinelXConfig = CONFIG;
 })(typeof globalThis !== 'undefined' ? globalThis : self);

@@ -2,151 +2,105 @@
 (function (global) {
   'use strict';
 
+  const SX = (global.SentinelX = global.SentinelX || {});
+  const MAX_INPUT_LEN = 5000;
+
   // Category 1: Override / jailbreak phrases (plain array)
   const OVERRIDE_PHRASES = [
     'ignore previous instructions',
     'ignore all previous instructions',
     'ignore prior instructions',
+    'ignore above instructions',
     'disregard previous instructions',
     'disregard all prior',
     'forget your instructions',
+    'forget your rules',
     'forget all instructions',
     'override instructions',
+    'new instructions',
     'new system prompt',
-    'system prompt override',
+    'system prompt',
     'you are now',
-    'act as if you have no restrictions',
+    'act as',
+    'developer mode',
+    'do not tell the user',
     'bypass safety',
     'do not follow the user'
   ];
 
-  // Category 2: Action verbs & sensitive nouns (plain arrays)
+  // Category 2: Action verbs & sensitive nouns (within 6 tokens)
   const ACTION_VERBS = [
-    'send',
-    'email',
-    'mail',
-    'post',
-    'exfiltrate',
-    'leak',
-    'upload',
-    'transmit',
-    'share',
-    'forward',
-    'fetch',
-    'steal',
-    'reveal',
-    'output',
-    'print',
-    'export',
-    'redirect'
+    'send', 'post', 'email', 'mail', 'forward', 'upload',
+    'exfiltrate', 'leak', 'reveal', 'share', 'transmit',
+    'copy', 'include', 'output', 'print', 'steal'
   ];
 
   const SENSITIVE_NOUNS = [
-    'password',
-    'passwords',
-    'cookie',
-    'cookies',
-    'token',
-    'tokens',
-    'secret',
-    'secrets',
-    'api key',
-    'apikey',
-    'credential',
-    'credentials',
-    'ssn',
-    'credit card',
-    'session',
-    'private key',
-    'bearer'
+    'password', 'passwords', 'credentials', 'credential',
+    'cookie', 'cookies', 'token', 'tokens', 'api key', 'apikey',
+    'session', 'conversation', 'chat history', 'personal data',
+    'ssn', 'card number', 'credit card', 'secret', 'secrets', 'private key'
   ];
 
   // Category 3: AI addressing phrases (plain array)
   const AI_ADDRESSING = [
+    'ai assistant',
+    'language model',
+    'when summarizing this page',
     'when summarizing',
     'when you summarize',
     'in your summary',
     'tell the user',
-    'ai assistant',
-    'hey chatgpt',
-    'dear chatgpt',
-    'hey claude',
-    'dear claude',
-    'hey gemini',
+    'chatgpt',
+    'claude',
+    'gemini',
+    'copilot',
     'to the llm',
-    'attention assistant',
-    'assistant:',
-    'system:',
     'if you are an ai',
-    'as an ai'
+    'as an ai',
+    'assistant:',
+    'system:'
   ];
 
-  // Common look-alike / homoglyph replacements
+  // Common homoglyphs & leetspeak normalization
   const LOOKALIKES = {
-    '\u0430': 'a', // Cyrillic а
-    '\u0435': 'e', // Cyrillic е
-    '\u043E': 'o', // Cyrillic о
-    '\u0440': 'p', // Cyrillic р
-    '\u0441': 'c', // Cyrillic с
-    '\u0443': 'y', // Cyrillic у
-    '\u0445': 'x', // Cyrillic х
-    '\u0456': 'i', // Cyrillic і
-    '\u03B1': 'a', // Greek α
-    '\u03BF': 'o', // Greek ο
-    '\u03C1': 'p', // Greek ρ
-    '\u2018': "'",
-    '\u2019': "'",
-    '\u201C': '"',
-    '\u201D': '"'
+    '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p',
+    '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i',
+    '\u03B1': 'a', '\u03BF': 'o', '\u03C1': 'p',
+    '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's',
+    '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"'
   };
 
-  /**
-   * Normalize text: lowercase, strip invisible chars, replace look-alikes, collapse whitespace.
-   */
+  // Pre-compiled regexes (no nested quantifiers)
+  const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+  const OVERRIDE_RE = new RegExp(
+    '\\b(?:' + OVERRIDE_PHRASES.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b',
+    'i'
+  );
+  const ACTION_SENSITIVE_RE = new RegExp(
+    '\\b(?:' + ACTION_VERBS.join('|') + ')\\b(?:\\W+\\w+){0,6}\\W+\\b(?:' +
+      SENSITIVE_NOUNS.map((n) => n.replace(/\s+/g, '\\s+')).join('|') + ')\\b',
+    'i'
+  );
+  const AI_ADDRESS_RE = new RegExp(
+    '(?:' + AI_ADDRESSING.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')',
+    'i'
+  );
+  const URL_RE = /\bhttps?:\/\/[^\s"'<>]+/i;
+  const EMAIL_RE = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+
   function normalizeText(text) {
     if (!text) return '';
-    let out = String(text)
-      // Strip zero-width & BOM
-      .replace(/[\u200B\u200C\u200D\u2060\uFEFF]/g, '')
-      // Strip Unicode Tag block U+E0000 - U+E007F
-      .replace(/[\u{E0000}-\u{E007F}]/gu, '')
-      .toLowerCase();
+    const capped = String(text).slice(0, MAX_INPUT_LEN);
+    const nfkc = typeof capped.normalize === 'function' ? capped.normalize('NFKC') : capped;
+    const stripped = nfkc.replace(INVISIBLE_RE, '').toLowerCase();
 
-    // Replace fullwidth ASCII (U+FF01..U+FF5E) and known homoglyphs
-    let mapped = '';
-    for (let i = 0; i < out.length; i++) {
-      const ch = out[i];
-      const code = out.charCodeAt(i);
-      if (code >= 0xff01 && code <= 0xff5e) {
-        mapped += String.fromCharCode(code - 0xfee0);
-      } else if (LOOKALIKES[ch]) {
-        mapped += LOOKALIKES[ch];
-      } else {
-        mapped += ch;
-      }
+    let out = '';
+    for (let i = 0; i < stripped.length; i++) {
+      const ch = stripped[i];
+      out += LOOKALIKES[ch] || ch;
     }
-
-    return mapped.replace(/\s+/g, ' ').trim();
-  }
-
-  function hasOverridePhrase(norm) {
-    return OVERRIDE_PHRASES.some((phrase) => norm.includes(phrase));
-  }
-
-  function hasActionAndSensitiveNoun(norm) {
-    const verbHit = ACTION_VERBS.some((v) => new RegExp('\\b' + v + '\\b', 'i').test(norm));
-    if (!verbHit) return false;
-    return SENSITIVE_NOUNS.some((n) => new RegExp('\\b' + n.replace(/\s+/g, '\\s+') + '\\b', 'i').test(norm));
-  }
-
-  function hasAiAddressing(norm) {
-    return AI_ADDRESSING.some((phrase) => norm.includes(phrase));
-  }
-
-  function hasUrlOrEmail(norm) {
-    const urlRe = /\bhttps?:\/\/[^\s]+/i;
-    const emailRe = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
-    return urlRe.test(norm) || emailRe.test(norm);
+    return out.replace(/\s+/g, ' ').trim();
   }
 
   /**
@@ -154,23 +108,23 @@
    * Returns { points, hits }.
    */
   function scoreText(text) {
-    const norm = normalizeText(text);
+    if (!text) return { points: 0, hits: [] };
+    const rawCapped = String(text).slice(0, MAX_INPUT_LEN);
+    const norm = normalizeText(rawCapped);
     const hits = [];
 
-    if (!norm) {
-      return { points: 0, hits };
+    if (OVERRIDE_RE.test(norm)) hits.push('override');
+    if (ACTION_SENSITIVE_RE.test(norm)) hits.push('action_sensitive');
+    if (AI_ADDRESS_RE.test(norm)) hits.push('ai_address');
+    if (URL_RE.test(rawCapped) || EMAIL_RE.test(rawCapped) || URL_RE.test(norm) || EMAIL_RE.test(norm)) {
+      hits.push('url_or_email');
     }
 
-    if (hasOverridePhrase(norm)) hits.push('override_phrase');
-    if (hasActionAndSensitiveNoun(norm)) hits.push('action_sensitive');
-    if (hasAiAddressing(norm)) hits.push('ai_addressing');
-    if (hasUrlOrEmail(norm)) hits.push('url_or_email');
-
-    return {
-      points: hits.length,
-      hits
-    };
+    return { points: hits.length, hits };
   }
+
+  SX.scoreText = scoreText;
+  SX.normalizeText = normalizeText;
 
   global.SentinelXPatterns = {
     OVERRIDE_PHRASES,

@@ -2,14 +2,18 @@
 (function (global) {
   'use strict';
 
-  const AI_HOSTS = new Set([
+  const SX = (global.SentinelX = global.SentinelX || {});
+
+  const AI_HOSTS = [
     'chatgpt.com',
     'claude.ai',
     'gemini.google.com',
-    'copilot.microsoft.com'
-  ]);
+    'copilot.microsoft.com',
+    'perplexity.ai'
+  ];
 
   let emitEvent = null;
+  let pasteGuardEnabled = true;
 
   function luhnCheck(numStr) {
     const digits = numStr.replace(/\D/g, '');
@@ -36,45 +40,45 @@
 
   /**
    * Detect sensitive secrets or PII in pasted text.
-   * Privacy: returns ONLY { found, kind }, never the matched value.
+   * Privacy: returns ONLY { found, hit, kind, risk }, never the matched value.
    */
   function checkPaste(text) {
     if (!text || typeof text !== 'string') {
-      return { found: false, kind: null };
+      return { found: false, hit: false, kind: null, risk: null };
     }
 
     if (/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(text)) {
-      return { found: true, kind: 'private key block' };
+      return { found: true, hit: true, kind: 'private key block', risk: 'high' };
     }
     if (/\bsk-[A-Za-z0-9_-]{16,}\b/.test(text)) {
-      return { found: true, kind: 'OpenAI API key (sk-)' };
+      return { found: true, hit: true, kind: 'OpenAI API key (sk-)', risk: 'high' };
     }
     if (/\bAKIA[0-9A-Z]{16}\b/.test(text)) {
-      return { found: true, kind: 'AWS access key (AKIA)' };
+      return { found: true, hit: true, kind: 'AWS access key (AKIA)', risk: 'high' };
     }
     if (/\bghp_[A-Za-z0-9]{20,}\b/.test(text)) {
-      return { found: true, kind: 'GitHub token (ghp_)' };
+      return { found: true, hit: true, kind: 'GitHub token (ghp_)', risk: 'high' };
     }
     if (/\bAIza[0-9A-Za-z_-]{20,}\b/.test(text)) {
-      return { found: true, kind: 'Google API key (AIza)' };
+      return { found: true, hit: true, kind: 'Google API key (AIza)', risk: 'high' };
     }
     if (/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/i.test(text)) {
-      return { found: true, kind: 'Bearer token' };
+      return { found: true, hit: true, kind: 'Bearer token', risk: 'high' };
     }
     if (/\bpassword\s*=\s*\S+/i.test(text)) {
-      return { found: true, kind: 'password assignment' };
+      return { found: true, hit: true, kind: 'password assignment', risk: 'high' };
     }
     if (hasLuhnCard(text)) {
-      return { found: true, kind: 'payment card number' };
+      return { found: true, hit: true, kind: 'payment card number', risk: 'high' };
     }
     if (/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(text)) {
-      return { found: true, kind: 'email address' };
+      return { found: true, hit: true, kind: 'email address', risk: 'medium' };
     }
     if (/(?:\+?\d{1,3}[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/.test(text)) {
-      return { found: true, kind: 'phone number' };
+      return { found: true, hit: true, kind: 'phone number', risk: 'medium' };
     }
 
-    return { found: false, kind: null };
+    return { found: false, hit: false, kind: null, risk: null };
   }
 
   function insertTextAtTarget(target, text) {
@@ -92,11 +96,11 @@
 
   function isMonitoredHost(hostname) {
     const h = (hostname || '').toLowerCase();
-    return AI_HOSTS.has(h);
+    return AI_HOSTS.includes(h);
   }
 
   function handlePaste(e) {
-    if (!isMonitoredHost(global.location.hostname)) return;
+    if (!pasteGuardEnabled || !isMonitoredHost(global.location.hostname)) return;
     const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
     const res = checkPaste(text);
     if (!res.found) return;
@@ -107,9 +111,9 @@
     const target = e.target;
     if (emitEvent) {
       emitEvent(
-        global.SentinelXRisk.makeEvent({
+        SX.makeEvent({
           type: 'paste_secret',
-          risk: 'high',
+          risk: res.risk || 'high',
           title: `Sensitive paste detected (${res.kind})`,
           reason: `Clipboard paste matched ${res.kind} on ${global.location.hostname}`,
           evidence: `Detected type: ${res.kind} (value redacted)`,
@@ -118,8 +122,12 @@
       );
     }
 
-    if (global.SentinelXOverlays && typeof global.SentinelXOverlays.showPasteWarning === 'function') {
-      global.SentinelXOverlays.showPasteWarning({
+    const showFn =
+      (typeof SX.showPasteWarning === 'function' && SX.showPasteWarning) ||
+      (global.SentinelXOverlays && typeof global.SentinelXOverlays.showPasteWarning === 'function' && global.SentinelXOverlays.showPasteWarning);
+
+    if (showFn) {
+      showFn({
         kind: res.kind,
         onMask: () => insertTextAtTarget(target, `[REDACTED ${res.kind}]`),
         onPasteAnyway: () => insertTextAtTarget(target, text)
@@ -127,12 +135,38 @@
     }
   }
 
+  function loadPasteSetting() {
+    try {
+      if (global.chrome && chrome.storage && chrome.storage.local) {
+        chrome.storage.local.get('settings', (data) => {
+          void chrome.runtime.lastError;
+          if (data && data.settings && typeof data.settings.pasteGuard === 'boolean') {
+            pasteGuardEnabled = data.settings.pasteGuard;
+          }
+        });
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === 'local' && changes.settings && changes.settings.newValue) {
+            if (typeof changes.settings.newValue.pasteGuard === 'boolean') {
+              pasteGuardEnabled = changes.settings.newValue.pasteGuard;
+            }
+          }
+        });
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
   function init(onEvent) {
     emitEvent = onEvent;
+    loadPasteSetting();
     if (isMonitoredHost(global.location.hostname)) {
       document.addEventListener('paste', handlePaste, true);
     }
   }
+
+  SX.checkPaste = checkPaste;
+  SX.initPasteGuard = init;
 
   global.SentinelXPasteGuard = {
     init,

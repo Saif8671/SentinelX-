@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SentinelX Risk & Domain Tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #0f172a; }
+    table { border-collapse: collapse; width: 100%; margin-top: 12px; margin-bottom: 24px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; font-size: 13px; }
+    th { background: #f1f5f9; }
+    .pass { color: #16a34a; font-weight: 700; }
+    .fail { color: #dc2626; font-weight: 700; }
+    .summary { font-size: 16px; font-weight: 600; margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <h1>SentinelX Risk & Registrable Domain Test Suite</h1>
+  <div id="summary" class="summary">Running...</div>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Test</th><th>Input</th><th>Expected</th><th>Actual</th><th>Status</th></tr>
+    </thead>
+    <tbody id="results"></tbody>
+  </table>
+  <script src="risk.js"></script>
+  <script src="risk.test.js"></script>
+</body>
+</html>

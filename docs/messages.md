@@ -1,19 +1,19 @@
 # SentinelX Message Protocol
 
 ## Popup <-> Background (`chrome.runtime.sendMessage`)
-The popup communicates with the background service worker **only** via these message types:
+The popup communicates with the background service worker **only** via these message types (Master Guide Section 17.2):
 
-- `GET_EVENTS`: Returns `{ events, score, counts }` for the active tab.
-- `CLEAR_EVENTS`: Clears `events:<tabId>` for the active tab and resets its badge.
-- `GET_COMPARE`: Relays to the active tab's content script; returns `{ visible, aiReadable, hiddenBlocks }`.
-- `HIGHLIGHT`: `{ type: 'HIGHLIGHT', on: boolean }` — relays to the active tab's content script to toggle threat overlays.
-- `SAFE_COPY`: Relays to the active tab's content script; returns `{ cleanText, removedCounts }`.
-- `EXPLAIN`: `{ type: 'EXPLAIN', eventId: string }` — returns `{ explanation, severity_hint, advice }` (from local template if AI explanations are off, or from `POST /explain` on the backend with template fallback).
-- `GET_SETTINGS`: Returns `{ aiExplain: boolean }`.
-- `SET_SETTINGS`: `{ type: 'SET_SETTINGS', settings: { aiExplain: boolean } }` — persists settings in `chrome.storage.local`.
+- `GET_EVENTS`: `{ type: 'GET_EVENTS' }` -> `{ events, score }` (plus `counts`, `tabId`).
+- `CLEAR_EVENTS`: `{ type: 'CLEAR_EVENTS' }` -> `{ ok: true }`.
+- `GET_COMPARE`: `{ type: 'GET_COMPARE' }` -> `{ visible, aiReadable, hiddenBlocks, truncated }`.
+- `HIGHLIGHT`: `{ type: 'HIGHLIGHT', on: boolean }` -> `{ ok: true, count }`.
+- `SAFE_COPY`: `{ type: 'SAFE_COPY' }` -> `{ cleanText, removed: { hiddenBlocks, invisibleChars, comments } }`.
+- `EXPLAIN`: `{ type: 'EXPLAIN', eventId: string }` -> `{ explanation, severity_hint, advice, source }` (`source`: `'template' | 'backend'`).
+- `GET_SETTINGS`: `{ type: 'GET_SETTINGS' }` -> `{ aiExplain, allowlist, highlight, pasteGuard }`.
+- `SET_SETTINGS`: `{ type: 'SET_SETTINGS', settings }` -> `{ ok: true, settings }`.
 
 ## Content Script -> Background
-- `ADD_EVENT`: `{ type: 'ADD_EVENT', event }` — stores the event under `events:<tabId>` in `chrome.storage.session`, deduplicates, caps at 200, and updates the badge.
+- `ADD_EVENT`: `{ type: 'ADD_EVENT', event }` -> `{ ok: true }`. Background validates `sender.id === chrome.runtime.id` and `sender.tab.id`, deduplicates, caps at 200, and updates the badge.
 
 ## Page World (`injected.js`) -> Isolated World (`content.js`)
 Uses `window.postMessage`:
@@ -21,11 +21,14 @@ Uses `window.postMessage`:
 {
   source: 'sentinelx-injected',
   payload: {
-    kind: 'fetch' | 'xhr' | 'beacon' | 'form_submit',
+    kind: 'request' | 'form_submit',
+    api: 'fetch' | 'xhr' | 'beacon' | 'submit',
     url: 'https://...',
+    action: 'https://...', // for form_submit
     method: 'POST',
     sensitive: false // boolean only, never raw body/cookies
   }
 }
 ```
 Both sides verify `e.source === window` and `e.data?.source === 'sentinelx-injected'`.
+Note: This bridge is demo-grade and spoofable by page scripts running in `MAIN` world; `content.js` validates payload shapes and rate-limits to 50 signals/second.

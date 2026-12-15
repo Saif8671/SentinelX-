@@ -1,99 +1,142 @@
 // Network request allowlist and unknown-domain guard for SentinelX
+// Never block outbound requests; observe and warn only.
 (function (global) {
   'use strict';
 
-  const allowlist = new Set();
-  const reportedDomains = new Set();
-  let allowlistFrozen = false;
+  const SX = (global.SentinelX = global.SentinelX || {});
+  const INITIAL_WINDOW_MS = 2000;
+
+  // Built-in CDN / analytics / font domains (plain array)
+  const BUILTIN_CDN_ALLOWLIST = [
+    'googleapis.com',
+    'gstatic.com',
+    'cloudflare.com',
+    'jsdelivr.net',
+    'unpkg.com',
+    'cdnjs.cloudflare.com',
+    'googletagmanager.com',
+    'google-analytics.com',
+    'doubleclick.net',
+    'fontawesome.com',
+    'typekit.net'
+  ];
+
+  const sessionAllowlist = new Set(BUILTIN_CDN_ALLOWLIST);
+  let userAllowlist = new Set();
+  const reportedRiskByDomain = new Map(); // regDomain -> 'medium' | 'high'
   let emitEvent = null;
 
-  function getRegistrableDomain(hostname, hostWithPort) {
-    if (!hostname) return '';
-    const host = hostname.toLowerCase();
-    if (host === 'localhost' || /^\d+\.\d+\.\d+\.\d+$/.test(host) || host.includes(':')) {
-      return (hostWithPort || host).toLowerCase();
+  function domainKey(urlObj) {
+    if (!urlObj) return '';
+    const host = urlObj.hostname.toLowerCase();
+    // Treat localhost / 127.0.0.1 / private hosts with port as distinct unless page is on that same host:port
+    if (host === 'localhost' || host === '127.0.0.1' || host === '[::1]') {
+      return urlObj.host.toLowerCase();
     }
-    const parts = host.split('.');
-    if (parts.length <= 2) return host;
-    return parts.slice(-2).join('.');
+    return SX.registrableDomain ? SX.registrableDomain(host) : host;
   }
 
-  function parseDomain(rawUrl) {
+  function parseUrl(rawUrl) {
     try {
       const u = new URL(rawUrl, global.location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
       return {
-        reg: getRegistrableDomain(u.hostname, u.host),
-        host: u.host,
-        path: u.origin + u.pathname
+        reg: domainKey(u),
+        host: u.host.toLowerCase()
       };
     } catch {
       return null;
     }
   }
 
-  function init(onEvent) {
-    emitEvent = onEvent;
-
-    // Seed allowlist with page's registrable domain
-    const pageReg = getRegistrableDomain(global.location.hostname, global.location.host);
-    if (pageReg) allowlist.add(pageReg);
-
-    // Add configured backend domain to allowlist
-    if (global.SentinelXConfig && global.SentinelXConfig.BACKEND_URL) {
-      const backend = parseDomain(global.SentinelXConfig.BACKEND_URL);
-      if (backend && backend.reg) {
-        allowlist.add(backend.reg);
+  function loadUserAllowlist() {
+    try {
+      if (global.chrome && chrome.storage && chrome.storage.sync) {
+        chrome.storage.sync.get('settings', (data) => {
+          void chrome.runtime.lastError;
+          const list = data && data.settings && Array.isArray(data.settings.allowlist)
+            ? data.settings.allowlist
+            : [];
+          userAllowlist = new Set(list.map((d) => String(d).toLowerCase()));
+        });
+        chrome.storage.onChanged.addListener((changes, area) => {
+          if (area === 'sync' && changes.settings && changes.settings.newValue) {
+            const list = Array.isArray(changes.settings.newValue.allowlist)
+              ? changes.settings.newValue.allowlist
+              : [];
+            userAllowlist = new Set(list.map((d) => String(d).toLowerCase()));
+          }
+        });
       }
-    }
-
-    // Freeze allowlist 2 seconds after load
-    const freeze = () => {
-      setTimeout(() => {
-        allowlistFrozen = true;
-      }, 2000);
-    };
-
-    if (document.readyState === 'complete') {
-      freeze();
-    } else {
-      global.addEventListener('load', freeze, { once: true });
+    } catch {
+      // Ignore outside extension context
     }
   }
 
-  function handleSignal(payload) {
+  function init(onEvent) {
+    emitEvent = onEvent;
+
+    try {
+      const pageUrl = new URL(global.location.href);
+      const pageKey = domainKey(pageUrl);
+      if (pageKey) sessionAllowlist.add(pageKey);
+    } catch {
+      // Ignore
+    }
+
+    if (global.SentinelXConfig && global.SentinelXConfig.BACKEND_URL) {
+      const backend = parseUrl(global.SentinelXConfig.BACKEND_URL);
+      if (backend && backend.reg) sessionAllowlist.add(backend.reg);
+    }
+
+    loadUserAllowlist();
+  }
+
+  function handleRequestSignal(payload) {
     if (!payload || !payload.url) return;
-    const info = parseDomain(payload.url);
+    const info = parseUrl(payload.url);
     if (!info || !info.reg) return;
 
-    // During initial 2s window, learn baseline domains (unless sensitive)
-    if (!allowlistFrozen && !payload.sensitive) {
-      allowlist.add(info.reg);
+    const elapsedMs = Date.now() - (global.performance && global.performance.timeOrigin ? global.performance.timeOrigin : Date.now());
+    const inInitialWindow = elapsedMs >= 0 && elapsedMs <= INITIAL_WINDOW_MS;
+
+    if (inInitialWindow && !payload.sensitive) {
+      sessionAllowlist.add(info.reg);
       return;
     }
 
-    if (allowlist.has(info.reg)) return;
-    if (reportedDomains.has(info.reg)) return;
+    if (sessionAllowlist.has(info.reg) || userAllowlist.has(info.reg)) return;
 
-    reportedDomains.add(info.reg);
+    const nextRisk = payload.sensitive ? 'high' : 'medium';
+    const prevRisk = reportedRiskByDomain.get(info.reg);
+
+    // One event per domain per page load, unless upgrading medium -> high on sensitive request
+    if (prevRisk === 'high' || (prevRisk === 'medium' && nextRisk === 'medium')) {
+      return;
+    }
+
+    reportedRiskByDomain.set(info.reg, nextRisk);
     if (!emitEvent) return;
 
-    const risk = payload.sensitive ? 'high' : 'medium';
     emitEvent(
-      global.SentinelXRisk.makeEvent({
+      SX.makeEvent({
         type: 'suspicious_request',
-        risk,
+        risk: nextRisk,
         title: `Request to unknown domain: ${info.host}`,
         reason: payload.sensitive
-          ? `Sensitive payload indicator detected in ${payload.kind} to ${info.host}`
-          : `Outbound ${payload.kind} to domain outside initial session allowlist`,
-        evidence: `${payload.method || 'GET'} ${info.path}`,
+          ? `Sensitive payload indicator detected in ${payload.api || payload.kind} to ${info.host}`
+          : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
+        evidence: `${payload.method || 'GET'} ${info.host}`,
         location: info.host
       })
     );
   }
 
+  SX.handleRequestSignal = handleRequestSignal;
+  SX.initNetGuard = init;
+
   global.SentinelXNetGuard = {
     init,
-    handleSignal
+    handleSignal: handleRequestSignal
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

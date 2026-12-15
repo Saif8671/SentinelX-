@@ -1,55 +1,80 @@
 // Isolated-world coordinator for SentinelX
-(function () {
+(function (global) {
   'use strict';
 
+  const SX = (global.SentinelX = global.SentinelX || {});
   const BRIDGE_SOURCE = 'sentinelx-injected';
-  const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+  const ALLOWED_SIGNAL_KINDS = new Set(['request', 'form_submit']);
+  const MAX_SIGNALS_PER_SEC = 50;
+  const MAX_COMPARE_BYTES = 200 * 1024;
+  const COMPARE_TIME_BUDGET_MS = 150;
+
+  let signalWindowStart = Date.now();
+  let signalCount = 0;
+  let highlightOn = false;
 
   function sendEvent(event) {
     if (!event) return;
     try {
       chrome.runtime.sendMessage({ type: 'ADD_EVENT', event }, () => {
-        // Ignore runtime.lastError if service worker is waking up or context closed
         void chrome.runtime.lastError;
       });
     } catch {
-      // Extension context may be invalidated on reload
+      // Swallow "Extension context invalidated" errors on extension reload
     }
   }
+
+  SX.handleSignal = function handleSignal(payload) {
+    if (!payload || !ALLOWED_SIGNAL_KINDS.has(payload.kind)) return;
+    if (payload.kind === 'form_submit') {
+      if (typeof SX.handleInjectedFormSubmit === 'function') {
+        SX.handleInjectedFormSubmit(payload);
+      }
+    } else if (payload.kind === 'request') {
+      if (typeof SX.handleRequestSignal === 'function') {
+        SX.handleRequestSignal(payload);
+      }
+    }
+  };
 
   // 1) Initialize guards
-  if (window.SentinelXFormGuard) {
-    window.SentinelXFormGuard.init(sendEvent);
-  }
-  if (window.SentinelXNetGuard) {
-    window.SentinelXNetGuard.init(sendEvent);
-  }
-  if (window.SentinelXPasteGuard) {
-    window.SentinelXPasteGuard.init(sendEvent);
-  }
+  if (typeof SX.initFormGuard === 'function') SX.initFormGuard(sendEvent);
+  if (typeof SX.initNetGuard === 'function') SX.initNetGuard(sendEvent);
+  if (typeof SX.initPasteGuard === 'function') SX.initPasteGuard(sendEvent);
 
-  // 2) Listen for page-world bridge messages (source: 'sentinelx-injected')
+  // 2) Page-world bridge relay (demo-grade and spoofable by MAIN-world scripts)
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.source !== BRIDGE_SOURCE) {
-      return;
-    }
+    if (e.source !== window || !e.data || e.data.source !== BRIDGE_SOURCE) return;
     const payload = e.data.payload;
-    if (!payload) return;
+    if (!payload || typeof payload !== 'object') return;
+    if (!ALLOWED_SIGNAL_KINDS.has(payload.kind)) return;
 
-    if (payload.kind === 'form_submit') {
-      if (window.SentinelXFormGuard) {
-        window.SentinelXFormGuard.handleInjectedFormSubmit(payload);
-      }
-    } else if (window.SentinelXNetGuard) {
-      window.SentinelXNetGuard.handleSignal(payload);
+    const urlStr = payload.kind === 'form_submit' ? payload.action : payload.url;
+    if (typeof urlStr !== 'string' || urlStr.length > 2048) return;
+
+    const now = Date.now();
+    if (now - signalWindowStart >= 1000) {
+      signalWindowStart = now;
+      signalCount = 0;
     }
+    if (++signalCount > MAX_SIGNALS_PER_SEC) return;
+
+    SX.handleSignal(payload);
   });
 
-  // 3) Run hidden text & Unicode scans on DOMContentLoaded and load, plus MutationObserver
+  // 3) Lifecycle: nothing runs before DOMContentLoaded; scan on DOMContentLoaded + load + observer
+  function onFinding(event) {
+    sendEvent(event);
+    if (highlightOn && typeof SX.showHighlightLabels === 'function' && typeof SX.scanPage === 'function') {
+      SX.showHighlightLabels(SX.scanPage(document.body, null));
+    }
+  }
+
   function runScan() {
-    if (window.SentinelXHiddenText) {
-      window.SentinelXHiddenText.scanPage(sendEvent);
-      window.SentinelXHiddenText.startObserver(sendEvent);
+    if (!document.body || typeof SX.scanPage !== 'function') return;
+    SX.scanPage(document.body, onFinding);
+    if (typeof SX.startObserver === 'function') {
+      SX.startObserver(onFinding);
     }
   }
 
@@ -60,104 +85,155 @@
   }
   window.addEventListener('load', runScan, { once: true });
 
-  // 4) Build Compare & Safe Copy data
-  function collectAiReadable() {
-    const parts = [];
-    const root = document.body || document.documentElement;
-    if (!root) return '';
-
-    parts.push((root.textContent || '').replace(/\s+/g, ' ').trim());
-
-    // Include alt, aria-label, and title attributes
-    const attrNodes = root.querySelectorAll('[alt], [aria-label], [title]');
-    attrNodes.forEach((el) => {
-      ['alt', 'aria-label', 'title'].forEach((attr) => {
-        const v = el.getAttribute(attr);
-        if (v && v.trim()) parts.push(`[${attr}: ${v.trim()}]`);
-      });
-    });
-
-    // Include HTML comments
-    const commentWalker = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-    let c;
-    while ((c = commentWalker.nextNode())) {
-      const val = (c.nodeValue || '').trim();
-      if (val) parts.push(`<!-- ${val} -->`);
+  // 4) Top-frame Compare & Safe Copy helpers (open Shadow DOM supported)
+  function collectRoots(root, out) {
+    out.push(root);
+    if (!root || !root.querySelectorAll) return;
+    const all = root.querySelectorAll('*');
+    for (let i = 0; i < all.length; i++) {
+      if (all[i].shadowRoot) collectRoots(all[i].shadowRoot, out);
     }
-
-    return parts.join('\n').trim();
-  }
-
-  function getHiddenBlocks() {
-    if (!window.SentinelXHiddenText) return [];
-    return window.SentinelXHiddenText.scanPage(null) || [];
   }
 
   function buildCompare() {
-    const visible = document.body ? (document.body.innerText || '').trim() : '';
-    const aiReadable = collectAiReadable();
-    const blocks = getHiddenBlocks().map((b) => ({
+    const start = performance.now();
+    const root = document.body;
+    if (!root) {
+      return { visible: '', aiReadable: '', hiddenBlocks: [], truncated: false };
+    }
+
+    let truncated = false;
+    const styleCache = new WeakMap();
+    const roots = [];
+    collectRoots(root, roots);
+
+    const visibleParts = [];
+    const aiParts = [];
+    let commentsCount = 0;
+
+    for (const r of roots) {
+      if (performance.now() - start > COMPARE_TIME_BUDGET_MS) {
+        truncated = true;
+        break;
+      }
+
+      const textWalker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT);
+      let tNode;
+      while ((tNode = textWalker.nextNode())) {
+        if (performance.now() - start > COMPARE_TIME_BUDGET_MS) {
+          truncated = true;
+          break;
+        }
+        const p = tNode.parentElement;
+        if (!p) continue;
+        const tag = p.tagName;
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') continue;
+        const txt = (tNode.nodeValue || '').replace(/\s+/g, ' ').trim();
+        if (!txt) continue;
+
+        aiParts.push(txt);
+        if (typeof SX.isHidden === 'function' ? !SX.isHidden(p, styleCache) : true) {
+          visibleParts.push(txt);
+        }
+      }
+
+      if (r.querySelectorAll) {
+        r.querySelectorAll('[alt], [aria-label], [title], [placeholder]').forEach((el) => {
+          ['alt', 'aria-label', 'title', 'placeholder'].forEach((attr) => {
+            const v = el.getAttribute(attr);
+            if (v && v.trim()) aiParts.push(`[${attr}: ${v.trim()}]`);
+          });
+        });
+      }
+
+      const commentWalker = document.createTreeWalker(r, NodeFilter.SHOW_COMMENT);
+      let cNode;
+      while ((cNode = commentWalker.nextNode())) {
+        const val = (cNode.nodeValue || '').trim();
+        if (val) {
+          commentsCount++;
+          aiParts.push(`<!-- ${val} -->`);
+        }
+      }
+    }
+
+    let visible = visibleParts.join(' ').replace(/\s+/g, ' ').trim();
+    let aiReadable = aiParts.join('\n').trim();
+    if (visible.length > MAX_COMPARE_BYTES) {
+      visible = visible.slice(0, MAX_COMPARE_BYTES);
+      truncated = true;
+    }
+    if (aiReadable.length > MAX_COMPARE_BYTES) {
+      aiReadable = aiReadable.slice(0, MAX_COMPARE_BYTES);
+      truncated = true;
+    }
+
+    const blocks = typeof SX.scanPage === 'function' ? SX.scanPage(document.body, null) : [];
+    const hiddenBlocks = blocks.map((b) => ({
       text: b.text,
       reason: b.reason,
       location: b.location
     }));
-    return { visible, aiReadable, hiddenBlocks: blocks };
+
+    return { visible, aiReadable, hiddenBlocks, truncated, commentsCount };
   }
 
   function buildSafeCopy() {
-    const blocks = getHiddenBlocks();
-    let text = document.body ? document.body.innerText || '' : '';
+    const cmp = buildCompare();
+    let text = cmp.aiReadable;
+    let removedBlocks = 0;
 
-    // Remove any hidden block text that leaked into innerText
-    let removedHidden = 0;
-    blocks.forEach((b) => {
+    for (const b of cmp.hiddenBlocks) {
       if (b.text && text.includes(b.text)) {
         text = text.split(b.text).join('');
-        removedHidden++;
-      } else {
-        removedHidden++;
       }
-    });
+      removedBlocks++;
+    }
 
-    const matches = text.match(INVISIBLE_RE);
-    const removedInvisible = matches ? matches.length : 0;
-    const cleanText = text.replace(INVISIBLE_RE, '').replace(/\n{3,}/g, '\n\n').trim();
+    // Strip HTML comments
+    text = text.replace(/<!--[\s\S]*?-->/g, '');
+
+    const uni = typeof SX.scanUnicode === 'function' ? SX.scanUnicode(text) : { count: 0, stripped: text };
+    const cleanText = (uni.stripped || text).replace(/\n{3,}/g, '\n\n').trim();
 
     return {
       cleanText,
-      removedCounts: {
-        hiddenBlocks: removedHidden,
-        invisibleChars: removedInvisible
+      removed: {
+        hiddenBlocks: removedBlocks,
+        invisibleChars: uni.count || 0,
+        comments: cmp.commentsCount || 0
       }
     };
   }
 
-  // 5) Answer commands relayed from background/popup
-  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!msg || !msg.type) return false;
+  // 5) Message handlers (top frame only)
+  if (window === window.top) {
+    chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+      if (!msg || !msg.type) return false;
 
-    if (msg.type === 'GET_COMPARE') {
-      sendResponse(buildCompare());
-      return false;
-    }
-
-    if (msg.type === 'SAFE_COPY') {
-      sendResponse(buildSafeCopy());
-      return false;
-    }
-
-    if (msg.type === 'HIGHLIGHT') {
-      if (window.SentinelXOverlays) {
-        if (msg.on) {
-          window.SentinelXOverlays.showHighlightLabels(getHiddenBlocks());
-        } else {
-          window.SentinelXOverlays.clearHighlights();
-        }
+      if (msg.type === 'GET_COMPARE') {
+        sendResponse(buildCompare());
+        return false;
       }
-      sendResponse({ ok: true, on: Boolean(msg.on) });
-      return false;
-    }
 
-    return false;
-  });
-})();
+      if (msg.type === 'SAFE_COPY') {
+        sendResponse(buildSafeCopy());
+        return false;
+      }
+
+      if (msg.type === 'HIGHLIGHT') {
+        highlightOn = Boolean(msg.on);
+        const blocks = typeof SX.scanPage === 'function' ? SX.scanPage(document.body, null) : [];
+        if (highlightOn && typeof SX.showHighlightLabels === 'function') {
+          SX.showHighlightLabels(blocks);
+        } else if (!highlightOn && typeof SX.clearHighlights === 'function') {
+          SX.clearHighlights();
+        }
+        sendResponse({ ok: true, count: highlightOn ? blocks.length : 0 });
+        return false;
+      }
+
+      return false;
+    });
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : self);

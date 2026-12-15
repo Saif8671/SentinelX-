@@ -1,19 +1,20 @@
-// Shadow DOM in-page UI overlays for SentinelX
+// Closed Shadow DOM in-page UI overlays for SentinelX
 (function (global) {
   'use strict';
 
+  const SX = (global.SentinelX = global.SentinelX || {});
   const HOST_ID = 'sentinelx-overlay-host';
   let shadowRoot = null;
+  let activeHighlightBlocks = null;
+  let listenersAttached = false;
 
   function ensureShadowRoot() {
     if (shadowRoot && document.contains(shadowRoot.host)) {
       return shadowRoot;
     }
-    const existing = document.getElementById(HOST_ID);
-    if (existing && existing.shadowRoot) {
-      shadowRoot = existing.shadowRoot;
-      return shadowRoot;
-    }
+
+    const old = document.getElementById(HOST_ID);
+    if (old) old.remove();
 
     const host = document.createElement('div');
     host.id = HOST_ID;
@@ -27,7 +28,7 @@
     host.style.pointerEvents = 'none';
 
     (document.documentElement || document.body).appendChild(host);
-    shadowRoot = host.attachShadow({ mode: 'open' });
+    shadowRoot = host.attachShadow({ mode: 'closed' });
 
     const style = document.createElement('style');
     style.textContent = `
@@ -152,12 +153,14 @@
     backdrop.querySelector('[data-role="from"]').textContent = fromDomain || 'unknown';
     backdrop.querySelector('[data-role="to"]').textContent = toDomain || 'unknown';
 
-    backdrop.querySelector('[data-act="cancel"]').addEventListener('click', () => {
+    backdrop.querySelector('[data-act="cancel"]').addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
       backdrop.remove();
       if (typeof onCancel === 'function') onCancel();
     });
 
-    backdrop.querySelector('[data-act="continue"]').addEventListener('click', () => {
+    backdrop.querySelector('[data-act="continue"]').addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
       backdrop.remove();
       if (typeof onContinue === 'function') onContinue();
     });
@@ -183,7 +186,8 @@
     maskBtn.type = 'button';
     maskBtn.className = 'sx-paste-btn-mask';
     maskBtn.textContent = 'Mask it';
-    maskBtn.addEventListener('click', () => {
+    maskBtn.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
       bar.remove();
       if (typeof onMask === 'function') onMask();
     });
@@ -192,7 +196,8 @@
     anywayBtn.type = 'button';
     anywayBtn.className = 'sx-paste-btn-anyway';
     anywayBtn.textContent = 'Paste anyway';
-    anywayBtn.addEventListener('click', () => {
+    anywayBtn.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
       bar.remove();
       if (typeof onPasteAnyway === 'function') onPasteAnyway();
     });
@@ -201,21 +206,16 @@
     root.appendChild(bar);
   }
 
-  function clearHighlights() {
-    if (!shadowRoot) return;
+  function renderHighlightBoxes() {
+    if (!shadowRoot || !activeHighlightBlocks) return;
     shadowRoot.querySelectorAll('.sx-highlight-box, .sx-hidden-clones').forEach((n) => n.remove());
-  }
-
-  function showHighlightLabels(blocks) {
-    const root = ensureShadowRoot();
-    clearHighlights();
-    if (!Array.isArray(blocks) || blocks.length === 0) return;
+    if (activeHighlightBlocks.length === 0) return;
 
     const cloneContainer = document.createElement('div');
     cloneContainer.className = 'sx-hidden-clones';
 
-    blocks.forEach((b) => {
-      const el = b.element;
+    activeHighlightBlocks.forEach((b) => {
+      const el = b.element || b.el;
       const reason = b.reason || 'hidden threat';
       const rect = el && el.getBoundingClientRect ? el.getBoundingClientRect() : null;
 
@@ -240,7 +240,7 @@
         label.className = 'sx-highlight-label';
         label.textContent = reason;
         box.appendChild(label);
-        root.appendChild(box);
+        shadowRoot.appendChild(box);
       } else {
         const card = document.createElement('div');
         card.className = 'sx-clone-card';
@@ -259,9 +259,42 @@
     });
 
     if (cloneContainer.children.length > 0) {
-      root.appendChild(cloneContainer);
+      shadowRoot.appendChild(cloneContainer);
     }
   }
+
+  function onReposition() {
+    if (activeHighlightBlocks) {
+      global.requestAnimationFrame(renderHighlightBoxes);
+    }
+  }
+
+  function clearHighlights() {
+    activeHighlightBlocks = null;
+    if (listenersAttached) {
+      global.removeEventListener('scroll', onReposition, true);
+      global.removeEventListener('resize', onReposition);
+      listenersAttached = false;
+    }
+    if (!shadowRoot) return;
+    shadowRoot.querySelectorAll('.sx-highlight-box, .sx-hidden-clones').forEach((n) => n.remove());
+  }
+
+  function showHighlightLabels(blocks) {
+    ensureShadowRoot();
+    activeHighlightBlocks = Array.isArray(blocks) ? blocks : [];
+    renderHighlightBoxes();
+    if (!listenersAttached && activeHighlightBlocks.length > 0) {
+      global.addEventListener('scroll', onReposition, true);
+      global.addEventListener('resize', onReposition);
+      listenersAttached = true;
+    }
+  }
+
+  SX.showFormWarning = showFormWarning;
+  SX.showPasteWarning = showPasteWarning;
+  SX.showHighlightLabels = showHighlightLabels;
+  SX.clearHighlights = clearHighlights;
 
   global.SentinelXOverlays = {
     showFormWarning,
