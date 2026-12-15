@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "SentinelX",
+  "version": "0.1.0",
+  "description": "Detects hidden prompt injection, form/network tampering, and sensitive pastes in real time.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "clipboardWrite"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "SentinelX"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["injected.js"],
+      "world": "MAIN",
+      "run_at": "document_start",
+      "all_frames": true
+    },
+    {
+      "matches": ["<all_urls>"],
+      "js": [
+        "config.js",
+        "rules/patterns.js",
+        "rules/risk.js",
+        "scanner/unicode.js",
+        "scanner/hiddenText.js",
+        "guards/formGuard.js",
+        "guards/netGuard.js",
+        "guards/pasteGuard.js",
+        "ui/overlays.js",
+        "content.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
+}

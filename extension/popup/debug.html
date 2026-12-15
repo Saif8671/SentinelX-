@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SentinelX Message Debug</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; color: #0f172a; }
+    .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    button { padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; cursor: pointer; font-size: 12px; }
+    pre { background: #f1f5f9; padding: 12px; border-radius: 8px; font-size: 12px; overflow: auto; max-height: 460px; }
+  </style>
+</head>
+<body>
+  <h2>SentinelX Message Router Debug</h2>
+  <div class="btns">
+    <button data-msg="GET_EVENTS">GET_EVENTS</button>
+    <button data-msg="GET_COMPARE">GET_COMPARE</button>
+    <button data-msg="SAFE_COPY">SAFE_COPY</button>
+    <button data-msg="HIGHLIGHT_ON">HIGHLIGHT (on)</button>
+    <button data-msg="HIGHLIGHT_OFF">HIGHLIGHT (off)</button>
+    <button data-msg="GET_SETTINGS">GET_SETTINGS</button>
+    <button data-msg="SET_SETTINGS_ON">SET_SETTINGS (true)</button>
+    <button data-msg="EXPLAIN">EXPLAIN (first event)</button>
+    <button data-msg="CLEAR_EVENTS">CLEAR_EVENTS</button>
+  </div>
+  <pre id="out">Click a button to test a message...</pre>
+  <script src="debug.js"></script>
+</body>
+</html>

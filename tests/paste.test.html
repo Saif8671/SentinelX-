@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SentinelX Paste Guard Tests</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 24px; color: #0f172a; }
+    table { border-collapse: collapse; width: 100%; margin-top: 16px; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 10px; text-align: left; font-size: 13px; }
+    th { background: #f1f5f9; }
+    .pass { color: #16a34a; font-weight: 700; }
+    .fail { color: #dc2626; font-weight: 700; }
+    .summary { font-size: 16px; font-weight: 600; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>SentinelX Paste Guard Test Suite (15 Samples)</h1>
+  <div id="summary" class="summary">Running...</div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Label</th>
+        <th>Expected Found</th>
+        <th>Actual Found</th>
+        <th>Detected Kind</th>
+        <th>Status</th>
+      </tr>
+    </thead>
+    <tbody id="results"></tbody>
+  </table>
+  <script src="../extension/guards/pasteGuard.js"></script>
+  <script src="paste.test.js"></script>
+</body>
+</html>

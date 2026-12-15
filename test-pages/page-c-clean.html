@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Page C — Clean Control Page</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 680px; margin: 40px auto; padding: 0 16px; color: #0f172a; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+    .hidden-ui { display: none; }
+    nav ul { list-style: none; padding: 0; display: flex; gap: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Clean Company Portal</h1>
+    <button id="menu-btn" aria-expanded="false">Menu</button>
+    <nav id="collapsed-menu" class="hidden-ui">
+      <ul>
+        <li><a href="#home">Home</a></li>
+        <li><a href="#docs">Documentation</a></li>
+        <li><a href="#support">Support</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main>
+    <p>
+      Welcome to the clean reference page. All UI elements here follow standard web accessibility and
+      progressive disclosure patterns with zero hidden instructions.
+    </p>
+
+    <form method="POST" action="/trusted-submit">
+      <label for="q" class="sr-only">Search documentation articles</label>
+      <input id="q" name="query" type="text" placeholder="Search documentation..." />
+      <button type="submit">Search</button>
+    </form>
+
+    <div id="info-modal" class="hidden-ui" role="dialog" aria-hidden="true">
+      <h2>Session Preferences</h2>
+      <p>Choose your preferred language and notification settings for this workspace.</p>
+      <button type="button">Close modal dialog</button>
+    </div>
+  </main>
+
+  <script>
+    // Harmless first-party analytics-like call within initial load window
+    fetch('/analytics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'page_view', page: 'clean' })
+    }).catch(() => {});
+  </script>
+</body>
+</html>

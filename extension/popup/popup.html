@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SentinelX</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="brand">
+        <div class="logo" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">SentinelX</div>
+          <div class="brand-sub">Session safety</div>
+        </div>
+      </div>
+      <div class="score-wrap">
+        <div id="score-ring" class="score-ring safe">
+          <span id="score-value">100</span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="timeline" role="tab" aria-selected="true">Timeline</button>
+      <button class="tab" data-tab="compare" role="tab" aria-selected="false">Compare</button>
+      <button class="tab" data-tab="settings" role="tab" aria-selected="false">Settings</button>
+    </nav>
+
+    <main class="main">
+      <section id="panel-timeline" class="panel active"></section>
+      <section id="panel-compare" class="panel"></section>
+      <section id="panel-settings" class="panel">
+        <div class="setting-card">
+          <label class="toggle-row">
+            <div>
+              <div class="setting-title">Allow AI explanations</div>
+              <div class="setting-desc">Sends only the flagged snippet (max 500 chars) to the backend when you click "Explain with AI".</div>
+            </div>
+            <input type="checkbox" id="toggle-ai-explain" />
+          </label>
+        </div>
+        <div class="setting-card">
+          <div class="setting-title">Session data</div>
+          <div class="setting-desc">Clear all detected events for the current tab.</div>
+          <button id="btn-clear-data" class="btn btn-danger" type="button">Clear session data</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <button id="btn-safe-copy" class="btn btn-secondary" type="button">Copy clean text</button>
+      <button id="btn-highlight" class="btn btn-primary" type="button">Highlight threats</button>
+    </footer>
+  </div>
+
+  <script src="mockData.js"></script>
+  <script src="timeline.js"></script>
+  <script src="compare.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

