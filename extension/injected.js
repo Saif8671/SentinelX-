@@ -1,4 +1,8 @@
 // Page-world (MAIN) network & form submit bridge for SentinelX
+// Known limits:
+// - Hooks fetch, XMLHttpRequest, navigator.sendBeacon, and HTMLFormElement.submit/requestSubmit only.
+// - No WebSocket, EventSource, Image().src, window.open, link[rel=prefetch], or Web Worker hooks.
+// - Runs in all_frames, but content.js relays top-frame signals only unless all_frames is enabled on isolated scripts.
 (function () {
   'use strict';
 

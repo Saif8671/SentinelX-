@@ -102,8 +102,8 @@
       let m;
       while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(clause)) !== null) {
         const verb = m[1].toLowerCase();
-        // No suppression if override, ai_address, URL/email anywhere in text, or exfil verb
-        if (hasOverride || hasAiAddress || hasUrlOrEmail || EXFIL_VERBS.has(verb)) {
+        // No suppression if override, ai_address, or URL/email target anywhere in text
+        if (hasOverride || hasAiAddress || hasUrlOrEmail) {
           return true;
         }
         const beforeVerb = clause.slice(0, m.index);

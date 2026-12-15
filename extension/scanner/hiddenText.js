@@ -1,4 +1,8 @@
 // Hidden text and invisible Unicode scanner for SentinelX
+// Known limits:
+// - Does not check CSS transform:scale(0) or CSS ::before/::after pseudo-element content / attr().
+// - Gradient/image backgrounds (backgroundImage !== 'none') are skipped for text-matches-background checks.
+// - Closed Shadow Roots and cross-origin iframes cannot be traversed from the top-frame content script.
 (function (global) {
   'use strict';
 

@@ -5,7 +5,6 @@
   "description": "Detects hidden prompt injection, form/network tampering, and sensitive pastes in real time.",
   "permissions": [
     "storage",
-    "activeTab",
     "clipboardWrite"
   ],
   "host_permissions": [

@@ -127,6 +127,7 @@
     if (showFn) {
       showFn({ fromDomain, toDomain, onContinue, onCancel });
     } else if (typeof global.confirm === 'function') {
+      // Defensive fallback when ui/overlays.js is not loaded (e.g. standalone unit/headless runs)
       const ok = global.confirm(`This form is sending your data from ${fromDomain} to ${toDomain}. Continue?`);
       if (ok && typeof onContinue === 'function') onContinue();
       else if (!ok && typeof onCancel === 'function') onCancel();
