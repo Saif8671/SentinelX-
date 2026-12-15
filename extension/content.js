@@ -72,9 +72,17 @@
 
   function runScan() {
     if (!document.body || typeof SX.scanPage !== 'function') return;
-    SX.scanPage(document.body, onFinding);
-    if (typeof SX.startObserver === 'function') {
-      SX.startObserver(onFinding);
+    if (typeof SX.scanPageChunked === 'function') {
+      SX.scanPageChunked(document.body, onFinding, () => {
+        if (typeof SX.startObserver === 'function') {
+          SX.startObserver(onFinding);
+        }
+      });
+    } else {
+      SX.scanPage(document.body, onFinding);
+      if (typeof SX.startObserver === 'function') {
+        SX.startObserver(onFinding);
+      }
     }
   }
 

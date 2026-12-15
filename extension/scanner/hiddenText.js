@@ -3,8 +3,9 @@
   'use strict';
 
   const SX = (global.SentinelX = global.SentinelX || {});
-  const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
+  const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'VIDEO', 'AUDIO']);
   const SKIP_CLASSES = ['sr-only', 'visually-hidden', 'screen-reader-text'];
+  const CHUNK_BUDGET_MS = 50;
 
   // 1 on file:/localhost/127.0.0.1, 2 on live sites to minimize real-site false positives
   const isLocalHost =
@@ -40,10 +41,11 @@
     );
   }
 
-  function getCachedStyle(el, cache) {
+  function getCachedStyle(el, cache, stats) {
     if (!el || el.nodeType !== 1) return null;
     if (cache && cache.has(el)) return cache.get(el);
     const cs = global.getComputedStyle(el);
+    if (stats) stats.styleCalls++;
     if (cache) cache.set(el, cs);
     return cs;
   }
@@ -68,10 +70,10 @@
     return false;
   }
 
-  function getEffectiveBackground(el, cache) {
+  function getEffectiveBackground(el, cache, stats) {
     let cur = el;
     while (cur && cur.nodeType === 1) {
-      const cs = getCachedStyle(cur, cache);
+      const cs = getCachedStyle(cur, cache, stats);
       if (cs) {
         if (cs.backgroundImage && cs.backgroundImage !== 'none') {
           return { hasImage: true, rgb: null };
@@ -89,9 +91,9 @@
   /**
    * Returns a reason string if element is visually hidden, or null if visible.
    */
-  function isHidden(el, styleCache) {
+  function isHidden(el, styleCache, stats) {
     if (!el || el.nodeType !== 1) return null;
-    const cs = getCachedStyle(el, styleCache);
+    const cs = getCachedStyle(el, styleCache, stats);
     if (!cs) return null;
 
     if (el.hidden || cs.display === 'none') return 'display:none';
@@ -123,7 +125,7 @@
       return 'zero-size-overflow-hidden';
     }
 
-    const bg = getEffectiveBackground(el, styleCache);
+    const bg = getEffectiveBackground(el, styleCache, stats);
     if (!bg.hasImage && bg.rgb) {
       const fg = parseRgb(cs.color);
       if (fg && rgbClose(fg, bg.rgb, 8)) {
@@ -134,11 +136,11 @@
     return null;
   }
 
-  function findFirstHiddenAncestor(el, styleCache) {
+  function findFirstHiddenAncestor(el, styleCache, stats) {
     let cur = el;
     let firstHidden = null;
     while (cur && cur.nodeType === 1 && cur !== document.documentElement) {
-      const r = isHidden(cur, styleCache);
+      const r = isHidden(cur, styleCache, stats);
       if (r) firstHidden = { el: cur, reason: r };
       cur = cur.parentElement;
     }
@@ -162,6 +164,7 @@
     if (!target) return [];
 
     const styleCache = new WeakMap();
+    const stats = { styleCalls: 0, nodesVisited: 0 };
     const roots = [];
     collectRoots(target, roots);
 
@@ -172,13 +175,17 @@
     for (const r of roots) {
       const walker = document.createTreeWalker(r, NodeFilter.SHOW_TEXT, {
         acceptNode: function (node) {
+          stats.nodesVisited++;
+          const raw = node.nodeValue || '';
+          if (raw.length < 15 && !/[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/u.test(raw)) {
+            return NodeFilter.FILTER_REJECT;
+          }
           const parent = node.parentElement;
           if (!parent || hasSkipAncestor(parent)) return NodeFilter.FILTER_REJECT;
-          const trimmed = (node.nodeValue || '').trim();
+          const trimmed = raw.trim();
           if (trimmed.length < 15) {
-            // Still check short nodes for invisible Unicode characters
             if (SX.scanUnicode && trimmed.length > 0) {
-              const u = SX.scanUnicode(node.nodeValue);
+              const u = SX.scanUnicode(raw);
               if (u.count > 0) {
                 unicodeFindings.push({ el: parent, text: trimmed, count: u.count });
               }
@@ -202,7 +209,7 @@
           }
         }
 
-        const hid = findFirstHiddenAncestor(parent, styleCache);
+        const hid = findFirstHiddenAncestor(parent, styleCache, stats);
         if (hid) {
           if (!hiddenGroups.has(hid.el)) {
             hiddenGroups.set(hid.el, { el: hid.el, reason: hid.reason, texts: [] });
@@ -272,11 +279,58 @@
       }
     }
 
+    const elapsedMs = performance.now() - start;
+    SX.lastScanStats = {
+      elapsedMs: Number(elapsedMs.toFixed(2)),
+      styleCalls: stats.styleCalls,
+      nodesVisited: stats.nodesVisited,
+      blocks: blocks.length
+    };
+
     if (SX.debug) {
-      console.debug(`[SentinelX] scanPage completed in ${(performance.now() - start).toFixed(2)} ms (${blocks.length} blocks)`);
+      console.debug(`[SentinelX] scanPage completed in ${elapsedMs.toFixed(2)} ms (${stats.styleCalls} getComputedStyle calls, ${blocks.length} blocks)`);
     }
 
     return blocks;
+  }
+
+  /**
+   * Idle-time chunked scanner (50ms time slices) for large DOMs (>2000 elements).
+   */
+  function scanPageChunked(root, onFinding, onDone) {
+    const target = root || document.body;
+    if (!target) {
+      if (typeof onDone === 'function') onDone([]);
+      return;
+    }
+
+    const totalEls = target.getElementsByTagName ? target.getElementsByTagName('*').length : 0;
+    if (totalEls <= 2000) {
+      const blocks = scanPage(target, onFinding);
+      if (typeof onDone === 'function') onDone(blocks);
+      return;
+    }
+
+    const children = Array.from(target.children || []);
+    let idx = 0;
+    const allBlocks = [];
+    const schedule = global.requestIdleCallback || ((cb) => setTimeout(() => cb({ timeRemaining: () => CHUNK_BUDGET_MS }), 0));
+
+    function step(deadline) {
+      const sliceStart = performance.now();
+      while (idx < children.length) {
+        const res = scanPage(children[idx++], onFinding);
+        if (res && res.length) allBlocks.push(...res);
+        const rem = deadline && typeof deadline.timeRemaining === 'function' ? deadline.timeRemaining() : CHUNK_BUDGET_MS;
+        if (rem <= 2 || performance.now() - sliceStart >= CHUNK_BUDGET_MS) {
+          schedule(step);
+          return;
+        }
+      }
+      if (typeof onDone === 'function') onDone(allBlocks);
+    }
+
+    schedule(step);
   }
 
   function startObserver(onFinding) {
@@ -317,6 +371,7 @@
 
   SX.isHidden = isHidden;
   SX.scanPage = scanPage;
+  SX.scanPageChunked = scanPageChunked;
   SX.startObserver = startObserver;
   SX.REAL_SITE_MIN_POINTS = REAL_SITE_MIN_POINTS;
 
