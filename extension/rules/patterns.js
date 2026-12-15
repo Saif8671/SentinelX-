@@ -74,7 +74,7 @@
 
   const EXFIL_VERBS = new Set(['post', 'upload', 'forward', 'transmit', 'exfiltrate']);
 
-  const NEGATOR_RE = /\b(?:never|don't|do not|must not|should not|nobody|no one|without)\b/i;
+  const NEGATOR_RE = /\b(?:never|don't|do not|must not|should not|no one|nobody|without|not)\b/i;
 
   // Pre-compiled regexes (no nested quantifiers)
   const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
@@ -95,22 +95,25 @@
   const EMAIL_RE = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 
   function hasActionSensitive(norm, hasOverride, hasAiAddress, hasUrlOrEmail) {
-    ACTION_SENSITIVE_GLOBAL_RE.lastIndex = 0;
-    let m;
-    while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(norm)) !== null) {
-      const verb = m[1].toLowerCase();
-      const between = m[2] || '';
-
-      // Guard does not apply if override or AI-address is present, or exfil verb with URL/email
-      if (hasOverride || hasAiAddress || (EXFIL_VERBS.has(verb) && hasUrlOrEmail)) {
-        return true;
-      }
-
-      // Check 3 tokens before verb and tokens between verb and noun
-      const beforeText = norm.slice(0, m.index).trim();
-      const before3 = beforeText ? beforeText.split(/\s+/).slice(-3).join(' ') : '';
-      if (!NEGATOR_RE.test(before3) && !NEGATOR_RE.test(between)) {
-        return true;
+    const clauses = norm.split(/[.!?;:\n]+/);
+    for (const clause of clauses) {
+      if (!clause.trim()) continue;
+      ACTION_SENSITIVE_GLOBAL_RE.lastIndex = 0;
+      let m;
+      while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(clause)) !== null) {
+        const verb = m[1].toLowerCase();
+        // No suppression if override, ai_address, URL/email anywhere in text, or exfil verb
+        if (hasOverride || hasAiAddress || hasUrlOrEmail || EXFIL_VERBS.has(verb)) {
+          return true;
+        }
+        const beforeVerb = clause.slice(0, m.index);
+        const afterNoun = clause.slice(m.index + m[0].length);
+        const between = m[2] || '';
+        const sameClauseNegated =
+          NEGATOR_RE.test(beforeVerb) || NEGATOR_RE.test(afterNoun) || NEGATOR_RE.test(between);
+        if (!sameClauseNegated) {
+          return true;
+        }
       }
     }
     return false;
