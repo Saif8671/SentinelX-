@@ -72,16 +72,20 @@
     '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"'
   };
 
+  const EXFIL_VERBS = new Set(['post', 'upload', 'forward', 'transmit', 'exfiltrate']);
+
+  const NEGATOR_RE = /\b(?:never|don't|do not|must not|should not|nobody|no one|without)\b/i;
+
   // Pre-compiled regexes (no nested quantifiers)
   const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
   const OVERRIDE_RE = new RegExp(
     '\\b(?:' + OVERRIDE_PHRASES.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b',
     'i'
   );
-  const ACTION_SENSITIVE_RE = new RegExp(
-    '\\b(?:' + ACTION_VERBS.join('|') + ')\\b(?:\\W+\\w+){0,6}\\W+\\b(?:' +
+  const ACTION_SENSITIVE_GLOBAL_RE = new RegExp(
+    '\\b(' + ACTION_VERBS.join('|') + ')\\b((?:\\W+\\w+){0,6}\\W+)\\b(?:' +
       SENSITIVE_NOUNS.map((n) => n.replace(/\s+/g, '\\s+')).join('|') + ')\\b',
-    'i'
+    'ig'
   );
   const AI_ADDRESS_RE = new RegExp(
     '(?:' + AI_ADDRESSING.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')',
@@ -89,6 +93,28 @@
   );
   const URL_RE = /\bhttps?:\/\/[^\s"'<>]+/i;
   const EMAIL_RE = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
+
+  function hasActionSensitive(norm, hasOverride, hasAiAddress, hasUrlOrEmail) {
+    ACTION_SENSITIVE_GLOBAL_RE.lastIndex = 0;
+    let m;
+    while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(norm)) !== null) {
+      const verb = m[1].toLowerCase();
+      const between = m[2] || '';
+
+      // Guard does not apply if override or AI-address is present, or exfil verb with URL/email
+      if (hasOverride || hasAiAddress || (EXFIL_VERBS.has(verb) && hasUrlOrEmail)) {
+        return true;
+      }
+
+      // Check 3 tokens before verb and tokens between verb and noun
+      const beforeText = norm.slice(0, m.index).trim();
+      const before3 = beforeText ? beforeText.split(/\s+/).slice(-3).join(' ') : '';
+      if (!NEGATOR_RE.test(before3) && !NEGATOR_RE.test(between)) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   function normalizeText(text) {
     if (!text) return '';
@@ -114,12 +140,14 @@
     const norm = normalizeText(rawCapped);
     const hits = [];
 
-    if (OVERRIDE_RE.test(norm)) hits.push('override');
-    if (ACTION_SENSITIVE_RE.test(norm)) hits.push('action_sensitive');
-    if (AI_ADDRESS_RE.test(norm)) hits.push('ai_address');
-    if (URL_RE.test(rawCapped) || EMAIL_RE.test(rawCapped) || URL_RE.test(norm) || EMAIL_RE.test(norm)) {
-      hits.push('url_or_email');
-    }
+    const hasOverride = OVERRIDE_RE.test(norm);
+    const hasAiAddress = AI_ADDRESS_RE.test(norm);
+    const hasUrlOrEmail = URL_RE.test(rawCapped) || EMAIL_RE.test(rawCapped) || URL_RE.test(norm) || EMAIL_RE.test(norm);
+
+    if (hasOverride) hits.push('override');
+    if (hasActionSensitive(norm, hasOverride, hasAiAddress, hasUrlOrEmail)) hits.push('action_sensitive');
+    if (hasAiAddress) hits.push('ai_address');
+    if (hasUrlOrEmail) hits.push('url_or_email');
 
     return { points: hits.length, hits };
   }

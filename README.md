@@ -1,75 +1,110 @@
 # SentinelX
 
-**Browser Session Security & AI Threat Protection** — a Manifest V3 Chrome extension + FastAPI explanation backend that detects hidden prompt injection, invisible Unicode obfuscation, form action tampering, suspicious third-party network requests, and sensitive clipboard pastes on AI chat sites.
+SentinelX is a Manifest V3 Chrome extension that shows browser-session security events in a per-tab timeline. It detects hidden AI instructions, form action tampering, and suspicious data exfiltration signals, and it includes a paste guard for secrets and PII on supported AI chat sites.
 
-## Architecture
+## 1. What it is
 
-1. **Page-World Bridge (`extension/injected.js`, `MAIN` world)**: Wraps `fetch`, `XMLHttpRequest.prototype.open/send`, `navigator.sendBeacon`, and `HTMLFormElement.prototype.submit`. Posts metadata-only signals (`{ source: 'sentinelx-injected', payload }`) via `window.postMessage`, including a boolean-only `looksSensitive` check, then invokes the original API unchanged.
-2. **Isolated-World Scanners & Guards (`extension/content.js`, `scanner/`, `guards/`)**:
-   - `hiddenText.js` + `unicode.js` + `patterns.js`: Scans DOM text nodes for hidden elements (`display: none`, `visibility: hidden`, `opacity: 0`, `font-size < 2px`, offscreen positioning, color-on-background, zero-size+overflow) and invisible Unicode characters (`U+200B..FEFF`, `U+E0000..E007F`), plus a 300ms-debounced `MutationObserver`.
-   - `formGuard.js`: Snapshots forms on `DOMContentLoaded`, watches `action`/`formaction` mutations, and intercepts cross-domain submits with a Shadow DOM modal (`ui/overlays.js`).
-   - `netGuard.js`: Builds a 2-second initial domain allowlist (+ page domain & backend domain) and flags outbound requests to unknown domains.
-   - `pasteGuard.js`: Intercepts sensitive pastes (API keys, private keys, Luhn cards, emails, phones, `password=`, `Bearer` tokens) on `chatgpt.com`, `claude.ai`, `gemini.google.com`, and `copilot.microsoft.com`.
-3. **Background Service Worker (`extension/background.js`)**: Stores per-tab events under `events:<tabId>` in `chrome.storage.session` (max 200, deduplicated, cleared on navigation), computes the safety score (`max(0, 100 - 25*high - 10*medium - 3*low)`), updates the badge, and routes popup messages.
-4. **Popup UI (`extension/popup/`)**: 400x600 plain HTML/CSS/JS popup with **Timeline**, **Compare**, and **Settings** tabs, **Copy clean text**, and **Highlight threats**.
-5. **FastAPI Backend (`backend/`)**: Optional `POST /explain` service with SHA-256 snippet caching, a 4-second LLM timeout, optional `X-API-Key` auth, and per-category template fallbacks.
+The extension scans page text, observes form destinations and selected outbound requests, and reports findings without blocking the page. It also compares visible text with text an AI-readable DOM may contain.
 
-## 10-Minute Setup
+It detects:
 
-### 1. Load the Extension Unpacked
-1. Open `chrome://extensions` in Chrome and enable **Developer mode**.
-2. Click **Load unpacked** and select the `extension/` directory.
-3. Pin **SentinelX** to the toolbar. After any edit, click **Reload** on the SentinelX card.
+- hidden AI instructions in hidden page text;
+- form action tampering and cross-domain sensitive form submissions;
+- suspicious requests to domains outside the session allowlist, including boolean-only sensitive-data signals;
+- sensitive pastes on supported AI chat sites through the paste guard.
 
-### 2. Run the Local Test Pages
-Requires Node.js (zero npm dependencies):
+## 2. Install
+
+1. Open Chrome and go to `chrome://extensions`.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked**.
+4. Select the repository's `extension/` folder.
+5. If needed, pin SentinelX from Chrome's Extensions menu.
+
+After changing extension files, return to `chrome://extensions` and click **Reload** on SentinelX.
+
+## 3. Run the demo
+
+From the repository root, start the local test server:
+
 ```bash
 node test-pages/server.js
 ```
-- `http://localhost:3000/page-a-hidden.html` — Hidden prompt injection, zero-width characters, and 3s dynamic insertion
-- `http://localhost:3000/page-b-form.html` — Form action tampering + cross-origin cookie fetch to `localhost:9999`
-- `http://localhost:3000/page-c-clean.html` — Clean control page
-- `http://localhost:3000/scratch.html` — Minimal `fetch` bridge test
 
-### 3. Run the Backend (Optional AI Explanations)
+Open these URLs:
+
+- `http://localhost:3000/page-a-hidden.html` — Page A. It reports hidden-instruction events for the hidden blocks and an invisible-character event; another hidden block appears after about 3 seconds. The badge is red because high-risk events are present. The exact final score is TODO: verify it in the live smoke test; it is calculated from the score formula below.
+- `http://localhost:3000/page-b-form.html` — Page B. After about 2 seconds it reports a high `form_action_changed` event and a high `suspicious_request` event for `localhost:9999`. The badge is red and the score is 50. Clicking **Sign In** opens a warning; **Cancel** stops the submit and **Continue anyway** submits to `/evil-collect`.
+- `http://localhost:3000/page-c-clean.html` — Page C. It is the clean control page. The badge is empty, the score is 100, and the timeline says no threats were found.
+
+## 4. How to use it
+
+Open the extension popup on the active tab. **Timeline** lists events, their risk levels, evidence, and explanations. **Compare** shows “What you see” beside “What an AI reads” and marks hidden blocks. **Highlight threats** draws page overlays. **Copy clean text** copies visible text with hidden blocks and invisible characters removed.
+
+On a cross-domain sensitive form submit, SentinelX opens a warning modal. On a supported AI chat site, the paste guard warns when pasted text matches a secret or PII pattern; the warning offers masking or pasting anyway.
+
+**Settings** contains the optional AI explanation toggle and **Clear session data**. The current popup does not expose controls for every stored setting; the message protocol also supports an allowlist, highlight state, and paste-guard setting.
+
+## 5. How it works
+
+The page-world hook in `extension/injected.js` wraps `fetch`, XHR, `sendBeacon`, and programmatic form submission. Isolated-world content scripts scan the DOM, run the form, network, and paste guards, and pass metadata-only signals to the background service worker. The service worker stores per-tab events, calculates the badge and score, and serves popup requests. The popup renders the timeline, comparison, and settings views.
+
+For each stored event, the session score is `max(0, 100 - 25*high - 10*medium - 3*low)`. Hidden text with 3 or more pattern points is high risk; 1–2 points is medium. Invisible characters are low risk, or medium when the count is above 20. Form and request risk is assigned by the guards.
+
+## 6. Privacy
+
+Detection events are stored per tab in `chrome.storage.session`, with a maximum of 200 events. Extension settings are stored separately in browser storage. SentinelX never stores, logs, or sends form values, passwords, cookies, or request bodies; network and form signals contain metadata and booleans only.
+
+If **Allow AI explanations** is enabled and the user clicks **Explain with AI**, the extension sends only a snippet up to 500 characters, the event category, and the matching rule to the local backend URL. It sends no cookies and uses credentials omission. AI explanations are off by default. When the backend is unavailable, the extension uses local template explanations.
+
+## 7. Permissions
+
+- `storage`: store per-tab session events and extension settings.
+- `activeTab`: address the popup's commands to the currently active tab.
+- `clipboardWrite`: write the result of **Copy clean text** to the clipboard.
+- `<all_urls>` host permission: run the page-world hooks, scanners, and guards on pages covered by the extension.
+
+## 8. Known limits
+
+- The page-world bridge can be spoofed by page scripts.
+- WebSocket, EventSource, image-pixel requests, `window.open`, and Web Workers are not hooked.
+- Iframes are only partly covered.
+- The detector is rule-based, so paraphrased attacks can be missed.
+- The allowlist is heuristic.
+- SentinelX warns but never blocks network requests or page content.
+
+## 9. Backend
+
+The FastAPI service is optional and is used for explanations. From the repository root:
+
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-# macOS/Linux: source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r requirements.txt
-```
-Set environment variables (see `backend/.env.example`):
-- `SENTINELX_API_KEY`: optional shared secret checked against `X-API-Key`
-- `LLM_API_KEY`: optional LLM bearer key (falls back to local templates if unset)
-- `LLM_API_URL`: defaults to `https://api.openai.com/v1/chat/completions`
-- `LLM_MODEL`: defaults to `gpt-4o-mini`
-
-Start the server:
-```bash
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
-Render start command:
+
+The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. `SENTINELX_API_KEY` optionally protects the endpoint with `X-API-Key`; `LLM_API_KEY` enables the configured upstream LLM. Without an LLM key, or when the upstream call fails, the service returns a category template.
+
+## 10. Testing
+
+For the five-minute manual check, follow [docs/smoke-test.md](docs/smoke-test.md): start the Node server, reload the extension, test Pages A, B, and C, verify clear and multi-tab isolation, and check the service-worker and page consoles.
+
+The browser unit-test pages are `extension/rules/risk.test.html`, `extension/rules/patterns.test.html`, and `tests/paste.test.html`. The Node test is `tests/export.test.js`; run it from the repository root with:
+
 ```bash
-uvicorn main:app --host 0.0.0.0 --port $PORT
+node tests/export.test.js
 ```
 
-## Honest Limitations
+To report a false positive, record the page URL, the event type and reason, the smallest safe reproduction text or DOM shape, the expected result, and the actual result. Do not include passwords, cookies, form values, request bodies, or live secrets. TODO: add the repository's false-positive report location or template.
 
-- **Detects and warns; not complete protection**: SentinelX is a visibility and warning layer, not a sandbox or network firewall. Outbound `fetch`/`XHR`/`sendBeacon` requests are observed, not blocked.
-- **Rule-based detection**: Prompt-injection scoring relies on normalized phrase/pattern lists; heavily paraphrased, encoded, or multi-step attacks can be missed.
-- **Page-world bridge can be spoofed or bypassed**: Because `injected.js` runs in the `MAIN` world alongside page scripts, a malicious script can forge `window.postMessage` events or cache native APIs before `document_start` if injected via browser extensions/proxies.
-- **Programmatic form submits are only partly covered**: Standard DOM `submit` events are intercepted before navigation, whereas direct `HTMLFormElement.prototype.submit()` calls from page scripts are logged as `form_action_changed` signals without blocking the immediate navigation.
+## 11. Team and licence
 
-## Known Issues
+- Saif — TODO: role
+- Razan — TODO: role
+- Nabila — TODO: role
+- Shakir — TODO: role
+- Agent (for Saif) — documentation draft; accepted by Saif
 
-- **Dynamic/SPA route changes**: Single-page apps using `history.pushState` without a full navigation (`tabs.onUpdated` `loading` + `url`) may retain earlier events until a full page reload or manual **Clear session data**.
-- **Shadow DOM / cross-origin iframes**: `hiddenText.js` walks the main document light DOM and does not traverse into closed Shadow Roots or cross-origin `<iframe>` documents.
-- **Background color transparency**: Complex CSS gradients or background images on parent containers are not evaluated when checking `color === backgroundColor`.
-
-## Documentation
-- [Event Format](docs/event-format.md)
-- [Message Protocol](docs/messages.md)
-- [Module Ownership](docs/ownership.md)
-- [Test Matrix](docs/test-matrix.md)
-- [5-Minute Smoke Test](docs/smoke-test.md)
+The repository is licensed under [LICENSE](LICENSE). TODO: confirm whether the team wants a project-specific licence statement here.

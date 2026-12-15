@@ -81,17 +81,37 @@
     out.textContent = lines.join('\n');
   });
 
+  function sanitizeLocation(loc) {
+    const raw = String(loc || '');
+    if (/^https?:\/\//i.test(raw)) {
+      try {
+        const u = new URL(raw);
+        return u.origin + u.pathname;
+      } catch {
+        return raw.split(/[?#]/)[0].slice(0, 200);
+      }
+    }
+    return raw.slice(0, 200);
+  }
+
+  function sanitizeExportEvents(events) {
+    return (Array.isArray(events) ? events : []).map((e) => ({
+      type: String(e.type || ''),
+      risk: String(e.risk || ''),
+      reason: String(e.reason || '').slice(0, 200),
+      evidence: String(e.evidence || '').slice(0, 200),
+      location: sanitizeLocation(e.location)
+    }));
+  }
+
+  if (typeof window !== 'undefined') {
+    window.SentinelXDebugExport = { sanitizeLocation, sanitizeExportEvents };
+  }
+
   // One-click evidence-only JSON export for false-positive sheet
   document.getElementById('btn-export').addEventListener('click', async () => {
     const { resp, ms } = await send({ type: 'GET_EVENTS' });
-    const events = Array.isArray(resp?.events) ? resp.events : [];
-    const exported = events.map((e) => ({
-      type: e.type,
-      risk: e.risk,
-      reason: e.reason,
-      evidence: e.evidence,
-      location: e.location
-    }));
+    const exported = sanitizeExportEvents(resp?.events);
     const json = JSON.stringify(exported, null, 2);
     try {
       await navigator.clipboard.writeText(json);
