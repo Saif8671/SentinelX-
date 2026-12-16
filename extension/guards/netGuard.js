@@ -23,8 +23,26 @@
 
   const sessionAllowlist = new Set(BUILTIN_CDN_ALLOWLIST);
   let userAllowlist = new Set();
+  const learnedAllowlist = new Set();
   const reportedRiskByDomain = new Map(); // regDomain -> 'medium' | 'high'
   let emitEvent = null;
+
+  function isPrivateHost(hostname) {
+    const host = hostname.toLowerCase();
+    if (host === 'localhost' || host === '[::1]') return true;
+
+    const octets = host.split('.');
+    if (octets.length !== 4 || !octets.every((octet) => /^\d+$/.test(octet) && Number(octet) <= 255)) {
+      return false;
+    }
+
+    const [first, second] = octets.map(Number);
+    return first === 10 ||
+      (first === 192 && second === 168) ||
+      (first === 172 && second >= 16 && second <= 31) ||
+      (first === 169 && second === 254) ||
+      first === 127;
+  }
 
   function domainKey(urlObj) {
     if (!urlObj) return '';
@@ -99,15 +117,31 @@
 
     const elapsedMs = Date.now() - (global.performance && global.performance.timeOrigin ? global.performance.timeOrigin : Date.now());
     const inInitialWindow = elapsedMs >= 0 && elapsedMs <= INITIAL_WINDOW_MS;
+    const isSensitive = Boolean(payload.sensitive);
 
-    if (inInitialWindow && !payload.sensitive) {
-      sessionAllowlist.add(info.reg);
+    if (isSensitive) {
+      if (sessionAllowlist.has(info.reg) || userAllowlist.has(info.reg)) return;
+    } else if (
+      sessionAllowlist.has(info.reg) ||
+      userAllowlist.has(info.reg) ||
+      learnedAllowlist.has(info.reg)
+    ) {
       return;
     }
 
-    if (sessionAllowlist.has(info.reg) || userAllowlist.has(info.reg)) return;
+    const method = payload.method === undefined ? 'GET' : String(payload.method).toUpperCase();
+    const hostname = new URL(payload.url, global.location.href).hostname;
+    if (
+      inInitialWindow &&
+      !isSensitive &&
+      method === 'GET' &&
+      !isPrivateHost(hostname)
+    ) {
+      learnedAllowlist.add(info.reg);
+      return;
+    }
 
-    const nextRisk = payload.sensitive ? 'high' : 'medium';
+    const nextRisk = isSensitive ? 'high' : 'medium';
     const prevRisk = reportedRiskByDomain.get(info.reg);
 
     // One event per domain per page load, unless upgrading medium -> high on sensitive request
@@ -123,7 +157,7 @@
         type: 'suspicious_request',
         risk: nextRisk,
         title: `Request to unknown domain: ${info.host}`,
-        reason: payload.sensitive
+        reason: isSensitive
           ? `Sensitive payload indicator detected in ${payload.api || payload.kind} to ${info.host}`
           : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
         evidence: `${payload.method || 'GET'} ${info.host}`,
