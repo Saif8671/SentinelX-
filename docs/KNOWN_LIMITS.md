@@ -20,6 +20,8 @@ SentinelX is a **detection and warning tool** for supported browser scenarios, n
 | Standard form `submit`, `formaction`, `form.submit()` | **Detected** | Intercepted on DOM `submit`; programmatic `form.submit()` logged via bridge |
 | `WebSocket`, `EventSource`, `Image().src`, `window.open`, `link[rel=prefetch]`, `Worker` `fetch`, cross-origin iframe `fetch` | **Missed** | Not hooked in `injected.js` or not relayed across cross-origin frames |
 | Page-world bridge spoofing / pre-`document_start` caching | **Possible** | `MAIN`-world scripts share the page environment with `injected.js` |
+| Early-window learning (first 2 s) | **Partial** | A non-sensitive `GET` to a public domain in the first 2 seconds is learned silently and raises no event. Sensitive requests, non-`GET` requests, and `localhost` or private-range hosts are never learned, except for domains already on the built-in, page, backend or user allowlist |
+| Sensitivity check | **Body only** | A request is marked sensitive from its body (`fetch` `init.body`, `XMLHttpRequest.send`, `sendBeacon`) and from form inputs. Data placed in the URL or query string is not inspected, and a body passed inside a `Request` object to `fetch` is not inspected |
 
 ## Rule & Lifecycle Limits
 - **Rule-based scoring**: Heavily paraphrased prompt injections without override/AI-address/exfil keywords can score 0.
