@@ -2,6 +2,19 @@
 (function (global) {
   'use strict';
 
+  function makePageId() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  const PAGE = {
+    id: makePageId(),
+    start: performance.timeOrigin,
+    url: location.origin + location.pathname + location.search
+  };
+
   const SX = (global.SentinelX = global.SentinelX || {});
   const BRIDGE_SOURCE = 'sentinelx-injected';
   const ALLOWED_SIGNAL_KINDS = new Set(['request', 'form_submit']);
@@ -16,7 +29,7 @@
   function sendEvent(event) {
     if (!event) return;
     try {
-      chrome.runtime.sendMessage({ type: 'ADD_EVENT', event }, () => {
+      chrome.runtime.sendMessage({ type: 'ADD_EVENT', event, page: PAGE }, () => {
         void chrome.runtime.lastError;
       });
     } catch {

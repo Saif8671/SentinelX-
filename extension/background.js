@@ -31,6 +31,10 @@ function eventsKey(tabId) {
   return `events:${tabId}`;
 }
 
+function pageKey(tabId) {
+  return `page:${tabId}`;
+}
+
 function urlKey(tabId) {
   return `url:${tabId}`;
 }
@@ -98,11 +102,26 @@ function capEvents(events) {
   return list;
 }
 
-async function addEvent(tabId, event) {
+async function addEvent(tabId, event, page) {
   if (tabId == null || !event) return;
   return withTabLock(tabId, async () => {
     const key = eventsKey(tabId);
-    const events = await getEvents(tabId);
+    let events;
+    if (page) {
+      const pageData = await chrome.storage.session.get(pageKey(tabId));
+      const storedPage = pageData[pageKey(tabId)];
+      if (!storedPage || page.start > storedPage.start) {
+        events = [];
+        await chrome.storage.session.set({ [pageKey(tabId)]: page });
+      } else if (page.start < storedPage.start || page.id !== storedPage.id) {
+        return;
+      } else {
+        events = await getEvents(tabId);
+      }
+    } else {
+      events = await getEvents(tabId);
+    }
+
     const dup = events.some(
       (e) => e.type === event.type && e.evidence === event.evidence && e.location === event.location
     );
@@ -118,7 +137,7 @@ async function addEvent(tabId, event) {
 async function clearEvents(tabId) {
   if (tabId == null) return;
   return withTabLock(tabId, async () => {
-    await chrome.storage.session.remove(eventsKey(tabId));
+    await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId)]);
     await updateBadge(tabId, []);
   });
 }
@@ -250,18 +269,22 @@ async function relayToActiveTab(message) {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading' && changeInfo.url) {
     const nextBase = stripHash(changeInfo.url);
-    chrome.storage.session.get(urlKey(tabId)).then((data) => {
+    withTabLock(tabId, async () => {
+      const data = await chrome.storage.session.get([pageKey(tabId), urlKey(tabId)]);
+      const storedPage = data[pageKey(tabId)];
       const prevBase = data[urlKey(tabId)];
       if (prevBase !== nextBase) {
-        chrome.storage.session.set({ [urlKey(tabId)]: nextBase });
-        clearEvents(tabId);
+        await chrome.storage.session.set({ [urlKey(tabId)]: nextBase });
+        if (storedPage && storedPage.url === nextBase) return;
+        await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId)]);
+        await updateBadge(tabId, []);
       }
     });
   }
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove([eventsKey(tabId), urlKey(tabId)]);
+  chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId), urlKey(tabId)]);
 });
 
 chrome.tabs.onActivated.addListener((activeInfo) => {
@@ -286,7 +309,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (!sender.tab || sender.tab.id == null) {
             return { ok: false, error: 'ADD_EVENT requires sender.tab' };
           }
-          await addEvent(sender.tab.id, msg.event);
+          await addEvent(sender.tab.id, msg.event, msg.page);
           return { ok: true };
         }
         case 'GET_EVENTS': {
