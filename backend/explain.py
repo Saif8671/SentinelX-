@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 import os
@@ -46,6 +47,7 @@ DEFAULT_TEMPLATE = {
 
 # In-memory cache keyed by SHA-256 hash of (category, rule, snippet)
 _CACHE: Dict[str, Dict[str, str]] = {}
+_CACHE_LIMIT = 500
 
 
 def _cache_key(category: str, rule: str, snippet: str) -> str:
@@ -55,6 +57,12 @@ def _cache_key(category: str, rule: str, snippet: str) -> str:
 
 def get_template(category: str) -> Dict[str, str]:
     return dict(TEMPLATES.get(category, DEFAULT_TEMPLATE))
+
+
+def _cache_result(key: str, result: Dict[str, str]) -> None:
+    _CACHE[key] = result
+    if len(_CACHE) > _CACHE_LIMIT:
+        _CACHE.pop(next(iter(_CACHE)))
 
 
 async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, str]:
@@ -68,7 +76,7 @@ async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, s
 
     if not api_key:
         result = get_template(category)
-        _CACHE[key] = result
+        _cache_result(key, result)
         return result
 
     system_prompt = (
@@ -80,20 +88,23 @@ async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, s
 
     try:
         async with httpx.AsyncClient(timeout=4.0) as client:
-            resp = await client.post(
-                api_url,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": model,
-                    "temperature": 0.2,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
+            resp = await asyncio.wait_for(
+                client.post(
+                    api_url,
+                    headers={
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    json={
+                        "model": model,
+                        "temperature": 0.2,
+                        "messages": [
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_prompt},
+                        ],
+                    },
+                ),
+                timeout=4.0,
             )
             resp.raise_for_status()
             data = resp.json()
@@ -104,9 +115,8 @@ async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, s
                 "severity_hint": str(parsed.get("severity_hint") or get_template(category)["severity_hint"]),
                 "advice": str(parsed.get("advice") or get_template(category)["advice"]),
             }
-            _CACHE[key] = result
+            _cache_result(key, result)
             return result
     except Exception:
         result = get_template(category)
-        _CACHE[key] = result
         return result
