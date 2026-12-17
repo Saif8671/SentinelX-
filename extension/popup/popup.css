@@ -12,6 +12,28 @@
   --border: #334155;
   --code-bg: #0A0E17;
   --danger-bg: #2D161E;
+  --danger-text: #FCA5A5;
+  --on-accent: #FFFFFF;
+  --location: #808080;
+  --btn-secondary: #334155;
+  --btn-primary: #3E384C;
+  --scheme: dark;
+}
+
+/* Light theme: toggled from Settings via data-theme on <html> */
+:root[data-theme="light"] {
+  --text: #0F172A;
+  --muted: #475569;
+  --bg: #F1F5F9;
+  --card: #FFFFFF;
+  --border: #CBD5E1;
+  --code-bg: #E8EEF5;
+  --danger-bg: #FEE2E2;
+  --danger-text: #B91C1C;
+  --location: #64748B;
+  --btn-secondary: #E2E8F0;
+  --btn-primary: #CBD5E1;
+  --scheme: light;
 }
 
 * {
@@ -25,7 +47,7 @@ html, body {
   font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
   background: var(--bg);
   color: var(--text);
-  color-scheme: dark;
+  color-scheme: var(--scheme);
   overflow: hidden;
 }
 
@@ -57,6 +79,9 @@ html, body {
 .logo {
   display: flex;
 }
+
+.logo-shield { fill: var(--text); }
+.logo-check { stroke: var(--bg); }
 
 .brand-name {
   font-size: 20px;
@@ -175,6 +200,7 @@ html, body {
   font-size: 10px;
   line-height: 11px;
   background: var(--low);
+  color: var(--on-accent);
 }
 
 .card-top:has(.badge.high) { background: var(--high); }
@@ -225,7 +251,7 @@ html, body {
   width: 100%;
   height: 35px;
   background: var(--brand);
-  color: var(--text);
+  color: var(--on-accent);
   border: none;
   border-radius: 4px;
   font-family: inherit;
@@ -258,7 +284,7 @@ html, body {
 
 .location-line {
   font-size: 12px;
-  color: #808080;
+  color: var(--location);
   overflow-wrap: anywhere;
 }
 
@@ -316,7 +342,7 @@ html, body {
 
 .hidden-mark {
   background: var(--danger-bg);
-  color: #FCA5A5;
+  color: var(--danger-text);
   border-radius: 3px;
   padding: 1px 3px;
   font-weight: 600;
@@ -402,10 +428,10 @@ html, body {
   padding: 0 12px 6px;
 }
 
-.btn-secondary { background: #334155; text-align: left; }
-.btn-primary { background: #3E384C; text-align: right; }
+.btn-secondary { background: var(--btn-secondary); text-align: left; }
+.btn-primary { background: var(--btn-primary); text-align: right; }
 .footer .btn-primary { padding-right: 14px; }
-.btn-active { background: #B91C1C; }
+.btn-active { background: #B91C1C; color: var(--on-accent); }
 
 .btn-danger {
   width: 350px;
@@ -414,7 +440,7 @@ html, body {
   background: var(--danger-bg);
   border: 1px solid var(--high);
   border-radius: 8px;
-  color: #FCA5A5;
+  color: var(--danger-text);
   font-size: 16px;
 }
 
