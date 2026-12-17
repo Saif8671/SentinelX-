@@ -10,19 +10,18 @@
     <header class="header">
       <div class="brand">
         <div class="logo" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <svg width="21" height="24" viewBox="0 0 64 64" preserveAspectRatio="none">
+            <path fill="#FFFFFF" d="M32 0C40 1 51 4 59 6q4 1.5 4.3 6C65 38 52 55 36 63q-4 2-8 0C12 55-1 38 .7 12Q1 7.5 5 6C13 4 24 1 32 0Z"/>
+            <path fill="none" stroke="#0F172A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M22 29l8 7 14-13"/>
           </svg>
         </div>
-        <div>
-          <div class="brand-name">SentinelX</div>
-          <div class="brand-sub">Session safety</div>
-        </div>
+        <div class="brand-name">SentinelX</div>
       </div>
       <div class="score-wrap">
         <div id="score-ring" class="score-ring safe">
           <span id="score-value">100</span>
         </div>
+        <div class="brand-sub">Session safety</div>
       </div>
     </header>
 
@@ -50,6 +49,7 @@
           <div class="setting-desc">Clear all detected events for the current tab.</div>
           <button id="btn-clear-data" class="btn btn-danger" type="button">Clear session data</button>
         </div>
+        <p class="privacy-note">Privacy Note: Scans happen locally on your device. With AI explanations on, clicking "Explain with AI" sends the flagged snippet (max 500 characters) to our server.</p>
       </section>
     </main>
 
