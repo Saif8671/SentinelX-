@@ -1,0 +1,27 @@
+{
+  "name": "SentinelX Design System",
+  "version": "1.0.0",
+  "colors": {
+    "bgPrimary": "#0b1120",
+    "bgSurface": "#0f172a",
+    "bgElevated": "#1e293b",
+    "borderSubtle": "#334155",
+    "textPrimary": "#f8fafc",
+    "textMuted": "#94a3b8",
+    "accentCyan": "#22d3ee",
+    "accentEmerald": "#10b981",
+    "riskHigh": "#ef4444",
+    "riskMedium": "#f59e0b",
+    "riskLow": "#38bdf8"
+  },
+  "typography": {
+    "sans": "Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+    "mono": "JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace"
+  },
+  "radii": {
+    "sm": "6px",
+    "md": "10px",
+    "lg": "16px",
+    "pill": "9999px"
+  }
+}

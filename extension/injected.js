@@ -1,8 +1,6 @@
 // Page-world (MAIN) network & form submit bridge for SentinelX
-// Known limits:
-// - Hooks fetch, XMLHttpRequest, navigator.sendBeacon, and HTMLFormElement.submit/requestSubmit only.
-// - No WebSocket, EventSource, Image().src, window.open, link[rel=prefetch], or Web Worker hooks.
-// - Runs in all_frames, but content.js relays top-frame signals only unless all_frames is enabled on isolated scripts.
+// Hooks fetch, XMLHttpRequest, navigator.sendBeacon, WebSocket, EventSource, and HTMLFormElement.submit/requestSubmit.
+// Note: Service-worker chrome.webRequest provides unspoofable backup telemetry for all HTTP/WS requests.
 (function () {
   'use strict';
 
@@ -56,21 +54,35 @@
     return SENSITIVE_KEY_RE.test(capped);
   }
 
+  function urlMatchesSensitive(rawUrl, cookieTokens) {
+    try {
+      const u = new URL(String(rawUrl || ''), window.location.href);
+      return textMatchesSensitive(u.search || '', cookieTokens);
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Returns boolean only. Never logs, stores, or posts body contents.
    */
-  function looksSensitive(body) {
-    if (!body) return false;
+  function looksSensitive(body, rawUrl) {
     try {
+      const cookieTokens = getCookieTokens();
+      if (rawUrl && urlMatchesSensitive(rawUrl, cookieTokens)) {
+        return true;
+      }
+      if (!body) return false;
       if (
         (typeof Blob !== 'undefined' && body instanceof Blob) ||
         (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer) ||
         (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body))
       ) {
-        return false;
+        // Binary payloads (Blob/ArrayBuffer) cannot be safely regex-scanned synchronously without copying;
+        // flag non-empty binary exfil if paired with sensitive URL or large binary upload (>4KB)
+        const size = typeof body.size === 'number' ? body.size : (body.byteLength || 0);
+        return size > 4096;
       }
-
-      const cookieTokens = getCookieTokens();
 
       if (typeof FormData !== 'undefined' && body instanceof FormData) {
         for (const [key, val] of body.entries()) {
@@ -115,12 +127,13 @@
         const isReq = typeof Request !== 'undefined' && input instanceof Request;
         const rawUrl = isReq ? input.url : input instanceof URL ? input.href : String(input || '');
         const method = ((init && init.method) || (isReq && input.method) || 'GET').toUpperCase();
-        // Do not clone or consume Request body; inspect init.body only
-        const sensitive = looksSensitive(init && init.body);
+        // Do not clone or consume Request body; inspect init.body and URL query string
+        const absUrl = toAbsUrl(rawUrl);
+        const sensitive = looksSensitive(init && init.body, absUrl);
         signal({
           kind: 'request',
           api: 'fetch',
-          url: toAbsUrl(rawUrl),
+          url: absUrl,
           method,
           sensitive
         });
@@ -158,7 +171,7 @@
           api: 'xhr',
           url: meta.url,
           method: meta.method,
-          sensitive: looksSensitive(body)
+          sensitive: looksSensitive(body, meta.url)
         });
       } catch {
         // Ignore
@@ -172,12 +185,13 @@
     const origBeacon = navigator.sendBeacon;
     navigator.sendBeacon = preserveName(function sendBeacon(url, data) {
       try {
+        const absUrl = toAbsUrl(url);
         signal({
           kind: 'request',
           api: 'beacon',
-          url: toAbsUrl(url),
+          url: absUrl,
           method: 'POST',
-          sensitive: looksSensitive(data)
+          sensitive: looksSensitive(data, absUrl)
         });
       } catch {
         // Ignore
@@ -226,5 +240,53 @@
         return origReqSubmit.apply(this, arguments);
       }, 'requestSubmit');
     }
+  }
+
+  // 5) WebSocket
+  if (typeof window.WebSocket === 'function') {
+    const OrigWS = window.WebSocket;
+    const WrappedWS = function WebSocket(url, protocols) {
+      try {
+        const absUrl = toAbsUrl(url);
+        signal({
+          kind: 'request',
+          api: 'websocket',
+          url: absUrl,
+          method: 'GET',
+          sensitive: looksSensitive(null, absUrl)
+        });
+      } catch {
+        // Ignore
+      }
+      return protocols !== undefined ? new OrigWS(url, protocols) : new OrigWS(url);
+    };
+    WrappedWS.prototype = OrigWS.prototype;
+    WrappedWS.CONNECTING = OrigWS.CONNECTING;
+    WrappedWS.OPEN = OrigWS.OPEN;
+    WrappedWS.CLOSING = OrigWS.CLOSING;
+    WrappedWS.CLOSED = OrigWS.CLOSED;
+    window.WebSocket = preserveName(WrappedWS, 'WebSocket');
+  }
+
+  // 6) EventSource
+  if (typeof window.EventSource === 'function') {
+    const OrigES = window.EventSource;
+    const WrappedES = function EventSource(url, init) {
+      try {
+        const absUrl = toAbsUrl(url);
+        signal({
+          kind: 'request',
+          api: 'eventsource',
+          url: absUrl,
+          method: 'GET',
+          sensitive: looksSensitive(null, absUrl)
+        });
+      } catch {
+        // Ignore
+      }
+      return init !== undefined ? new OrigES(url, init) : new OrigES(url);
+    };
+    WrappedES.prototype = OrigES.prototype;
+    window.EventSource = preserveName(WrappedES, 'EventSource');
   }
 })();

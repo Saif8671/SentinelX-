@@ -12,7 +12,8 @@
   const PAGE = {
     id: makePageId(),
     start: performance.timeOrigin,
-    url: location.origin + location.pathname + location.search
+    url: location.origin + location.pathname + location.search,
+    isSubframe: window !== window.top
   };
 
   const SX = (global.SentinelX = global.SentinelX || {});
@@ -54,6 +55,7 @@
   if (typeof SX.initFormGuard === 'function') SX.initFormGuard(sendEvent);
   if (typeof SX.initNetGuard === 'function') SX.initNetGuard(sendEvent);
   if (typeof SX.initPasteGuard === 'function') SX.initPasteGuard(sendEvent);
+  if (typeof SX.initAgentGuard === 'function') SX.initAgentGuard(sendEvent);
 
   // 2) Page-world bridge relay (demo-grade and spoofable by MAIN-world scripts)
   window.addEventListener('message', (e) => {
@@ -77,6 +79,9 @@
 
   // 3) Lifecycle: nothing runs before DOMContentLoaded; scan on DOMContentLoaded + load + observer
   function onFinding(event) {
+    if (event && (event.type === 'hidden_instruction' || event.type === 'invisible_chars')) {
+      if (typeof SX.markUntrustedDom === 'function') SX.markUntrustedDom();
+    }
     sendEvent(event);
     if (highlightOn && typeof SX.showHighlightLabels === 'function' && typeof SX.scanPage === 'function') {
       SX.showHighlightLabels(SX.scanPage(document.body, null));
@@ -105,6 +110,43 @@
     runScan();
   }
   window.addEventListener('load', runScan, { once: true });
+
+  // SPA navigation reset (top frame only): clear stale route events on pushState/replaceState/popstate
+  if (window === window.top && typeof history !== 'undefined') {
+    let lastSpaUrl = location.origin + location.pathname + location.search;
+    function onSpaRouteChange() {
+      const nextUrl = location.origin + location.pathname + location.search;
+      if (nextUrl === lastSpaUrl) return;
+      lastSpaUrl = nextUrl;
+      PAGE.url = nextUrl;
+      try {
+        chrome.runtime.sendMessage({ type: 'SPA_NAVIGATE', page: PAGE }, () => {
+          void chrome.runtime.lastError;
+        });
+      } catch {
+        // Ignore if extension context invalidated
+      }
+      setTimeout(runScan, 150);
+    }
+
+    const origPushState = history.pushState;
+    const origReplaceState = history.replaceState;
+    if (typeof origPushState === 'function') {
+      history.pushState = function pushState() {
+        const ret = origPushState.apply(this, arguments);
+        onSpaRouteChange();
+        return ret;
+      };
+    }
+    if (typeof origReplaceState === 'function') {
+      history.replaceState = function replaceState() {
+        const ret = origReplaceState.apply(this, arguments);
+        onSpaRouteChange();
+        return ret;
+      };
+    }
+    window.addEventListener('popstate', onSpaRouteChange);
+  }
 
   // 4) Top-frame Compare & Safe Copy helpers (open Shadow DOM supported)
   function collectRoots(root, out) {

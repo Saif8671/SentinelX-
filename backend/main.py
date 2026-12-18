@@ -1,5 +1,6 @@
 import hmac
 import os
+from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -11,7 +12,7 @@ from starlette.responses import JSONResponse
 
 from explain import explain_snippet
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parent / ".env", override=True)
 
 app = FastAPI(title="SentinelX Explain API", version="0.1.0")
 

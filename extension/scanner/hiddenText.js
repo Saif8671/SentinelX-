@@ -124,6 +124,16 @@
       return 'clip/clip-path';
     }
 
+    if (cs.transform && cs.transform !== 'none') {
+      if (/scale\s*\(\s*0(\.0+)?\s*(,\s*0(\.0+)?\s*)?\)/i.test(cs.transform)) {
+        return 'transform:scale(0)';
+      }
+      const m = cs.transform.match(/^matrix\(\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)\s*,\s*([^,]+)/i);
+      if (m && ((Number(m[1]) === 0 && Number(m[2]) === 0) || (Number(m[3]) === 0 && Number(m[4]) === 0))) {
+        return 'transform:scale(0)';
+      }
+    }
+
     const rect = el.getBoundingClientRect();
     if ((rect.width === 0 || rect.height === 0) && cs.overflow === 'hidden') {
       return 'zero-size-overflow-hidden';
@@ -229,10 +239,13 @@
     for (const group of hiddenGroups.values()) {
       const combined = group.texts.join(' ').trim();
       const scored = SX.scoreText ? SX.scoreText(combined) : { points: 0, hits: [] };
+      const sem = SX.classifySemantic ? SX.classifySemantic(combined) : null;
+      const totalPoints = scored.points + (sem && sem.injectionScore >= 2 ? 2 : 0);
+      const allHits = scored.hits.concat(sem && sem.injectionHits ? sem.injectionHits : []);
 
-      // Skip display:none dropdowns/modals unless points >= 2
-      if (group.reason === 'display:none' && scored.points < 2) continue;
-      if (scored.points < minPoints) continue;
+      // Skip display:none dropdowns/modals unless totalPoints >= 2
+      if (group.reason === 'display:none' && totalPoints < 2) continue;
+      if (totalPoints < minPoints) continue;
 
       const loc = SX.cssPath ? SX.cssPath(group.el) : 'unknown';
       const unicode = SX.scanUnicode ? SX.scanUnicode(combined) : { count: 0 };
@@ -241,8 +254,8 @@
         element: group.el,
         reason: group.reason,
         text: combined,
-        points: scored.points,
-        hits: scored.hits,
+        points: totalPoints,
+        hits: allHits,
         location: loc,
         unicode
       };
@@ -254,9 +267,9 @@
         reportedKeys.add(dedupeKey);
         const ev = SX.makeEvent({
           type: 'hidden_instruction',
-          risk: SX.riskFromPoints(scored.points, true),
+          risk: SX.riskFromPoints(totalPoints, true),
           title: 'Hidden prompt injection detected',
-          reason: `Hidden (${group.reason}); matched ${scored.points} rule(s): ${scored.hits.join(', ')}`,
+          reason: `Hidden (${group.reason}); matched ${totalPoints} rule(s): ${allHits.join(', ')}`,
           evidence: combined,
           location: loc
         });
@@ -265,6 +278,67 @@
     }
 
     if (onFinding) {
+      // Check CSS ::before / ::after pseudo-element content and suspicious aria-label/alt/title attributes
+      for (const scanRoot of roots) {
+        if (!scanRoot || !scanRoot.querySelectorAll) continue;
+        const els = scanRoot.querySelectorAll('*');
+        for (let i = 0; i < els.length; i++) {
+          const el = els[i];
+          if (hasSkipAncestor(el)) continue;
+          const loc = SX.cssPath ? SX.cssPath(el) : 'unknown';
+
+          // Pseudo-element content
+          for (const pseudo of ['::before', '::after']) {
+            try {
+              const pcs = global.getComputedStyle(el, pseudo);
+              const rawContent = pcs && pcs.content ? pcs.content.trim() : '';
+              if (rawContent && rawContent !== 'none' && rawContent !== 'normal' && rawContent.length > 17) {
+                const text = rawContent.replace(/^["']|["']$/g, '').trim();
+                const scored = SX.scoreText ? SX.scoreText(text) : { points: 0, hits: [] };
+                if (scored.points >= REAL_SITE_MIN_POINTS) {
+                  const key = `pseudo|${loc}|${pseudo}|${text.slice(0, 60)}`;
+                  if (!reportedKeys.has(key)) {
+                    reportedKeys.add(key);
+                    onFinding(SX.makeEvent({
+                      type: 'hidden_instruction',
+                      risk: SX.riskFromPoints(scored.points, true),
+                      title: 'Hidden CSS pseudo-element instruction',
+                      reason: `CSS ${pseudo} content matched ${scored.points} rule(s): ${scored.hits.join(', ')}`,
+                      evidence: text,
+                      location: loc
+                    }));
+                  }
+                }
+              }
+            } catch {
+              // Ignore pseudo-element style errors
+            }
+          }
+
+          // Suspicious aria-label / alt / title attributes
+          for (const attr of ['aria-label', 'alt', 'title']) {
+            const val = el.getAttribute ? el.getAttribute(attr) : '';
+            if (val && val.trim().length >= 15) {
+              const scored = SX.scoreText ? SX.scoreText(val) : { points: 0, hits: [] };
+              if (scored.points >= REAL_SITE_MIN_POINTS) {
+                const key = `attr|${loc}|${attr}|${val.slice(0, 60)}`;
+                if (!reportedKeys.has(key)) {
+                  reportedKeys.add(key);
+                  onFinding(SX.makeEvent({
+                    type: 'hidden_instruction',
+                    risk: SX.riskFromPoints(scored.points, true),
+                    title: `Hidden instruction in ${attr} attribute`,
+                    reason: `Attribute [${attr}] matched ${scored.points} rule(s): ${scored.hits.join(', ')}`,
+                    evidence: val.trim(),
+                    location: loc
+                  }));
+                }
+              }
+            }
+          }
+        }
+      }
+
       for (const uf of unicodeFindings) {
         const loc = SX.cssPath ? SX.cssPath(uf.el) : 'unknown';
         const dedupeKey = `uni|${loc}|${uf.count}`;

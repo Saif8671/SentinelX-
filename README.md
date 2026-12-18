@@ -97,14 +97,14 @@ The browser unit-test pages are `extension/rules/risk.test.html`, `extension/rul
 node tests/export.test.js
 ```
 
-To report a false positive, record the page URL, the event type and reason, the smallest safe reproduction text or DOM shape, the expected result, and the actual result. Do not include passwords, cookies, form values, request bodies, or live secrets. TODO: add the repository's false-positive report location or template.
+To report a false positive, use the template in [docs/FALSE_POSITIVE_TEMPLATE.md](docs/FALSE_POSITIVE_TEMPLATE.md). Do not include passwords, cookies, form values, request bodies, or live secrets.
 
 ## 11. Team and licence
 
-- Saif — TODO: role
-- Razan — TODO: role
-- Nabila — TODO: role
-- Shakir — TODO: role
-- Agent (for Saif) — documentation draft; accepted by Saif
+- Saif — Lead / Extension Architecture
+- Razan — Backend & Security Fixes
+- Nabila — Contributor
+- Shakir — Contributor
+- Agent (for Saif) — documentation & engineering; accepted by Saif
 
 The repository is licensed under [LICENSE](LICENSE). TODO: confirm whether the team wants a project-specific licence statement here.

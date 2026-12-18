@@ -9,7 +9,9 @@ const DEFAULT_SETTINGS = {
   aiExplain: false,
   allowlist: [],
   highlight: false,
-  pasteGuard: true
+  pasteGuard: true,
+  networkPolicy: 'warn', // 'warn' | 'block' | 'redact'
+  blockedDomains: []
 };
 
 // Per-tab promise-chain mutex to serialize read-modify-write operations on chrome.storage.session
@@ -107,7 +109,7 @@ async function addEvent(tabId, event, page) {
   return withTabLock(tabId, async () => {
     const key = eventsKey(tabId);
     let events;
-    if (page) {
+    if (page && !page.isSubframe) {
       const pageData = await chrome.storage.session.get(pageKey(tabId));
       const storedPage = pageData[pageKey(tabId)];
       if (!storedPage || page.start > storedPage.start) {
@@ -154,7 +156,9 @@ async function getSettings() {
     aiExplain: Boolean(stored.aiExplain),
     allowlist: Array.isArray(stored.allowlist) ? stored.allowlist.map(String) : [],
     highlight: Boolean(stored.highlight),
-    pasteGuard: stored.pasteGuard === undefined ? true : Boolean(stored.pasteGuard)
+    pasteGuard: stored.pasteGuard === undefined ? true : Boolean(stored.pasteGuard),
+    networkPolicy: ['warn', 'block', 'redact'].includes(stored.networkPolicy) ? stored.networkPolicy : 'warn',
+    blockedDomains: Array.isArray(stored.blockedDomains) ? stored.blockedDomains.map(String) : []
   };
 }
 
@@ -175,12 +179,19 @@ async function setSettings(raw) {
       ? (Array.isArray(raw.allowlist) ? raw.allowlist.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : current.allowlist)
       : current.allowlist,
     highlight: raw.highlight !== undefined ? Boolean(raw.highlight) : current.highlight,
-    pasteGuard: raw.pasteGuard !== undefined ? Boolean(raw.pasteGuard) : current.pasteGuard
+    pasteGuard: raw.pasteGuard !== undefined ? Boolean(raw.pasteGuard) : current.pasteGuard,
+    networkPolicy: raw.networkPolicy !== undefined && ['warn', 'block', 'redact'].includes(raw.networkPolicy)
+      ? raw.networkPolicy
+      : current.networkPolicy,
+    blockedDomains: raw.blockedDomains !== undefined
+      ? (Array.isArray(raw.blockedDomains) ? raw.blockedDomains.map((d) => String(d).trim().toLowerCase()).filter(Boolean) : current.blockedDomains)
+      : current.blockedDomains
   };
   await chrome.storage.local.set({ settings: next });
   if (chrome.storage.sync) {
     chrome.storage.sync.set({ settings: { allowlist: next.allowlist } }).catch(() => {});
   }
+  await syncDnrRules(next);
   return next;
 }
 
@@ -265,6 +276,98 @@ async function relayToActiveTab(message) {
   });
 }
 
+// --- P0: Unspoofable Service-Worker Network Enforcement (webRequest + declarativeNetRequest) ---
+const SENSITIVE_QUERY_RE = /(?:^|[?&])(pass(?:word)?|token|secret|api_?key|auth|session|cookie)=/i;
+const SENSITIVE_QUERY_PARAMS = ['password', 'pass', 'token', 'secret', 'api_key', 'apikey', 'auth', 'session', 'cookie'];
+
+async function syncDnrRules(settings) {
+  if (!chrome.declarativeNetRequest || !chrome.declarativeNetRequest.updateDynamicRules) return;
+  try {
+    const existing = await chrome.declarativeNetRequest.getDynamicRules();
+    const removeRuleIds = existing.map((r) => r.id);
+    const addRules = [];
+    let nextId = 1;
+
+    if (settings.networkPolicy === 'block' && Array.isArray(settings.blockedDomains)) {
+      for (const domain of settings.blockedDomains) {
+        const clean = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
+        if (!clean) continue;
+        addRules.push({
+          id: nextId++,
+          priority: 1,
+          action: { type: 'block' },
+          condition: {
+            requestDomains: [clean],
+            resourceTypes: ['xmlhttprequest', 'websocket', 'ping', 'other', 'sub_frame']
+          }
+        });
+      }
+    } else if (settings.networkPolicy === 'redact') {
+      addRules.push({
+        id: nextId++,
+        priority: 1,
+        action: {
+          type: 'redirect',
+          redirect: {
+            transform: {
+              queryTransform: { removeParams: SENSITIVE_QUERY_PARAMS }
+            }
+          }
+        },
+        condition: {
+          urlFilter: '*',
+          resourceTypes: ['xmlhttprequest', 'ping', 'other']
+        }
+      });
+    }
+
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds, addRules });
+  } catch {
+    // Ignore DNR errors if permission or rule quota is unavailable
+  }
+}
+
+if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (!details || details.tabId == null || details.tabId < 0) return;
+      if (!details.url || (!details.url.startsWith('http://') && !details.url.startsWith('https://') && !details.url.startsWith('ws://') && !details.url.startsWith('wss://'))) {
+        return;
+      }
+      const hasSensitiveQuery = SENSITIVE_QUERY_RE.test(details.url);
+      if (!hasSensitiveQuery && details.type !== 'websocket') return;
+
+      (async () => {
+        try {
+          const tab = await chrome.tabs.get(details.tabId).catch(() => null);
+          const tabOrigin = tab && tab.url ? new URL(tab.url).hostname.toLowerCase() : '';
+          const destUrl = new URL(details.url);
+          const destHost = destUrl.hostname.toLowerCase();
+          if (tabOrigin && destHost === tabOrigin) return;
+
+          const settings = await getSettings();
+          if (settings.allowlist.some((d) => destHost === d || destHost.endsWith(`.${d}`))) return;
+
+          const event = {
+            id: `wr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            type: 'suspicious_request',
+            risk: hasSensitiveQuery ? 'high' : 'medium',
+            title: hasSensitiveQuery ? 'Sensitive query parameter in outbound request' : 'Cross-origin WebSocket connection',
+            reason: `Service-worker webRequest observed ${details.type} to ${destUrl.host}`,
+            evidence: `${details.method || 'GET'} ${destUrl.origin}${destUrl.pathname}`.slice(0, 200),
+            location: stripHash(tab && tab.url ? tab.url : details.url),
+            time: Date.now()
+          };
+          await addEvent(details.tabId, event);
+        } catch {
+          // Ignore malformed URLs or closed tabs
+        }
+      })();
+    },
+    { urls: ['<all_urls>'], types: ['xmlhttprequest', 'websocket', 'ping', 'other'] }
+  );
+}
+
 // Clear events on URL change (ignoring hash-only changes)
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading' && changeInfo.url) {
@@ -309,7 +412,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (!sender.tab || sender.tab.id == null) {
             return { ok: false, error: 'ADD_EVENT requires sender.tab' };
           }
-          await addEvent(sender.tab.id, msg.event, msg.page);
+          const ev = msg.event && typeof msg.event === 'object' ? { ...msg.event } : msg.event;
+          if (ev && sender.frameId && sender.frameId > 0 && typeof ev.reason === 'string' && !ev.reason.includes('[frame ')) {
+            ev.reason = `${ev.reason} [frame ${sender.frameId}]`;
+          }
+          await addEvent(sender.tab.id, ev, msg.page);
+          return { ok: true };
+        }
+        case 'SPA_NAVIGATE': {
+          if (!sender.tab || sender.tab.id == null) {
+            return { ok: false, error: 'SPA_NAVIGATE requires sender.tab' };
+          }
+          await withTabLock(sender.tab.id, async () => {
+            await chrome.storage.session.remove([eventsKey(sender.tab.id)]);
+            if (msg.page && !msg.page.isSubframe) {
+              await chrome.storage.session.set({
+                [pageKey(sender.tab.id)]: msg.page,
+                [urlKey(sender.tab.id)]: stripHash(msg.page.url || '')
+              });
+            }
+            await updateBadge(sender.tab.id, []);
+          });
           return { ok: true };
         }
         case 'GET_EVENTS': {
@@ -338,6 +461,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         case 'SET_SETTINGS': {
           const next = await setSettings(msg.settings);
           return { ok: true, settings: next };
+        }
+        case 'AUDIT_EXTENSIONS': {
+          if (!chrome.management || !chrome.management.getAll) {
+            return { ok: false, error: 'management permission unavailable' };
+          }
+          const all = await chrome.management.getAll();
+          const HIGH_RISK_PERMS = new Set(['cookies', 'webRequest', 'webRequestBlocking', 'debugger', 'clipboardRead', 'management', 'nativeMessaging']);
+          const audited = all
+            .filter((ext) => ext.enabled && ext.id !== chrome.runtime.id && ext.type === 'extension')
+            .map((ext) => {
+              const hosts = Array.isArray(ext.hostPermissions) ? ext.hostPermissions : [];
+              const perms = Array.isArray(ext.permissions) ? ext.permissions : [];
+              const hasAllUrls = hosts.some((h) => h === '<all_urls>' || h === '*://*/*' || h === 'https://*/*');
+              const riskyPerms = perms.filter((p) => HIGH_RISK_PERMS.has(p));
+              const flagged = hasAllUrls && riskyPerms.length > 0;
+              return {
+                id: ext.id,
+                name: ext.name,
+                version: ext.version,
+                hasAllUrls,
+                riskyPerms,
+                risk: flagged ? 'high' : hasAllUrls || riskyPerms.length > 0 ? 'medium' : 'low'
+              };
+            });
+          const flaggedCount = audited.filter((e) => e.risk === 'high').length;
+          return { ok: true, total: audited.length, flaggedCount, extensions: audited };
         }
         default:
           return { ok: false, error: `Unknown message type: ${msg.type}` };

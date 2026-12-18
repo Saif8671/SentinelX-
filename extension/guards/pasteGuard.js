@@ -90,12 +90,33 @@
       target.selectionStart = target.selectionEnd = start + text.length;
       target.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (target.isContentEditable) {
-      document.execCommand('insertText', false, text);
+      let inserted = false;
+      try {
+        const sel = global.getSelection ? global.getSelection() : null;
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          const node = document.createTextNode(text);
+          range.insertNode(node);
+          range.setStartAfter(node);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          target.dispatchEvent(new InputEvent('input', { bubbles: true, data: text, inputType: 'insertText' }));
+          inserted = true;
+        }
+      } catch {
+        inserted = false;
+      }
+      if (!inserted && typeof document.execCommand === 'function') {
+        document.execCommand('insertText', false, text);
+      }
     }
   }
 
   function isMonitoredHost(hostname) {
     const h = (hostname || '').toLowerCase();
+    if (typeof SX.isAiHost === 'function') return SX.isAiHost(h);
     return AI_HOSTS.includes(h);
   }
 
@@ -157,11 +178,79 @@
     }
   }
 
+  const SENSITIVE_FILE_RE = /(?:^\.env(?:\.|$)|\.pem$|\.key$|\.p12$|\.pfx$|id_rsa|credentials\.json|secrets?\.(?:json|ya?ml|txt)$|\.(?:sql|csv)$)/i;
+  const TEXT_EXT_RE = /\.(?:txt|md|json|ya?ml|env|csv|sql|js|ts|py|go|java|rb|php|xml|ini|conf|log)$/i;
+  const MAX_FILE_SCAN_BYTES = 262144; // 256 KB
+
+  async function inspectFiles(fileList, sourceKind) {
+    if (!pasteGuardEnabled || !isMonitoredHost(global.location.hostname)) return;
+    if (!fileList || !fileList.length) return;
+
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i];
+      if (!file || !file.name) continue;
+      const name = String(file.name);
+
+      if (SENSITIVE_FILE_RE.test(name)) {
+        if (emitEvent) {
+          emitEvent(SX.makeEvent({
+            type: 'paste_secret',
+            risk: 'high',
+            title: `Sensitive file ${sourceKind} blocked/flagged`,
+            reason: `File "${name}" matches sensitive file pattern on ${global.location.hostname}`,
+            evidence: `Filename: ${name} (${file.size || 0} bytes)`,
+            location: global.location.hostname
+          }));
+        }
+        continue;
+      }
+
+      if (file.size <= MAX_FILE_SCAN_BYTES && (TEXT_EXT_RE.test(name) || (file.type && file.type.startsWith('text/')))) {
+        try {
+          const content = await file.text();
+          const res = checkPaste(content);
+          const sem = typeof SX.classifySemantic === 'function' ? SX.classifySemantic(content) : null;
+          if (res.found || (sem && sem.dlpRisk)) {
+            const kind = res.found ? res.kind : sem.dlpCategory;
+            const risk = res.found ? (res.risk || 'high') : sem.dlpRisk;
+            if (emitEvent) {
+              emitEvent(SX.makeEvent({
+                type: 'paste_secret',
+                risk,
+                title: `Sensitive content in file ${sourceKind} (${kind})`,
+                reason: `File "${name}" contained ${kind} on ${global.location.hostname}`,
+                evidence: `File: ${name}; detected ${kind} (content redacted)`,
+                location: global.location.hostname
+              }));
+            }
+          }
+        } catch {
+          // Ignore unreadable file
+        }
+      }
+    }
+  }
+
+  function handleFileChange(e) {
+    const t = e && e.target;
+    if (t && t.tagName === 'INPUT' && t.type === 'file' && t.files) {
+      inspectFiles(t.files, 'upload');
+    }
+  }
+
+  function handleDrop(e) {
+    if (e && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+      inspectFiles(e.dataTransfer.files, 'drop');
+    }
+  }
+
   function init(onEvent) {
     emitEvent = onEvent;
     loadPasteSetting();
     if (isMonitoredHost(global.location.hostname)) {
       document.addEventListener('paste', handlePaste, true);
+      document.addEventListener('change', handleFileChange, true);
+      document.addEventListener('drop', handleDrop, true);
     }
   }
 
