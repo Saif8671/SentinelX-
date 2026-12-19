@@ -354,7 +354,7 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
             risk: hasSensitiveQuery ? 'high' : 'medium',
             title: hasSensitiveQuery ? 'Sensitive query parameter in outbound request' : 'Cross-origin WebSocket connection',
             reason: `Service-worker webRequest observed ${details.type} to ${destUrl.host}`,
-            evidence: `${details.method || 'GET'} ${destUrl.origin}${destUrl.pathname}`.slice(0, 200),
+            evidence: `${details.method || 'GET'} ${destUrl.origin}`.slice(0, 200),
             location: stripHash(tab && tab.url ? tab.url : details.url),
             time: Date.now()
           };
