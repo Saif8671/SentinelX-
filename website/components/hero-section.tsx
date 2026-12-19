@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { ArrowDown, ArrowUpRight, ShieldCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
@@ -21,7 +22,7 @@ export function HeroSection() {
           </p>
           <div className="mt-9 flex flex-col gap-3 sm:flex-row">
             <Button asChild size="lg" className="text-base">
-              <a href="#install">Load Unpacked / Add to Chrome <ArrowUpRight data-icon="inline-end" /></a>
+              <Link href="/guide">Load Unpacked / Add to Chrome <ArrowUpRight data-icon="inline-end" /></Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="text-base">
               <a href="#simulator">Try Live Threat Simulator <ArrowDown data-icon="inline-end" /></a>
