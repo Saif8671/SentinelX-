@@ -16,7 +16,7 @@ Every detection creates an event object with the following fields (Master Guide 
 ```
 
 ## Fields
-- `id` (`string`): UUID v4 generated at detection time (`crypto.randomUUID()`).
+- `id` (`string`): `makeEvent` in `extension/rules/risk.js` uses `crypto.randomUUID()` for UUID v4 IDs when available, with a UUID v4 fallback. Service-worker `webRequest` events in the `onBeforeRequest` handler in `extension/background.js` use `wr-<timestamp>-<random>`.
 - `type` (`string`): One of:
   - `hidden_instruction`
   - `invisible_chars`

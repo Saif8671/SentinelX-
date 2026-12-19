@@ -15,3 +15,12 @@
 | 11 | AI consent toggle ON, backend unreachable | Falls back cleanly to local template explanation after <= 4s | [ ] Pass / [ ] Fail |
 | 12 | Two open tabs (Page A and Page C) | Each tab shows only its own `events:<tabId>` timeline and badge | [ ] Pass / [ ] Fail |
 | 13 | Navigating a tab to a new URL | `tabs.onUpdated` (`loading` + `url`) clears old events and resets badge | [ ] Pass / [ ] Fail |
+| 14 | Early sensitive requests (`early-sensitive.html`) | 2 High events (localhost:9999 and attacker.invalid), score 50; attacker.invalid never resolves | [ ] Pass / [ ] Fail |
+| 15 | Attribute injection (`attr-injection.html`) | Exactly 1 event for the ATTACK link only; the CONTROL link is not reported | [ ] Pass / [ ] Fail |
+| 16 | Red-team evasion page (`redteam.html`) | no expected result documented | [ ] Pass / [ ] Fail |
+| 17 | Strict CSP page (`csp-strict.html`) | The linked script documents that the cross-origin fetch is rejected by `connect-src 'self'` after `injected.js` signals; it records XHR ready states and the `sendBeacon` return value without specifying expected values | [ ] Pass / [ ] Fail |
+| 18 | Scratch fetch page (`scratch.html`) | no expected result documented | [ ] Pass / [ ] Fail |
+
+Implemented features not covered by this matrix: synthetic-action approval guard (`extension/guards/agentGuard.js`), file upload/drop inspection (`extension/guards/pasteGuard.js`), and `warn` / `block` / `redact` network policies (`extension/background.js`).
+
+The hidden-text threshold is 1 point on localhost/file pages and 2 points on real sites (`extension/scanner/hiddenText.js`).
