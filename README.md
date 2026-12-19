@@ -105,6 +105,5 @@ To report a false positive, use the template in [docs/FALSE_POSITIVE_TEMPLATE.md
 - Razan — Backend & Security Fixes
 - Nabila — Contributor
 - Shakir — Contributor
-- Agent (for Saif) — documentation & engineering; accepted by Saif
 
 The repository is licensed under [LICENSE](LICENSE). TODO: confirm whether the team wants a project-specific licence statement here.
