@@ -320,7 +320,8 @@
             const val = el.getAttribute ? el.getAttribute(attr) : '';
             if (val && val.trim().length >= 15) {
               const scored = SX.scoreText ? SX.scoreText(val) : { points: 0, hits: [] };
-              if (scored.points >= REAL_SITE_MIN_POINTS) {
+              const strong = scored.hits.includes('override') || scored.hits.includes('action_sensitive');
+              if (scored.points >= REAL_SITE_MIN_POINTS && strong) {
                 const key = `attr|${loc}|${attr}|${val.slice(0, 60)}`;
                 if (!reportedKeys.has(key)) {
                   reportedKeys.add(key);
