@@ -1,11 +1,10 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { AlertTriangle, Check, LoaderCircle, ShieldAlert } from "lucide-react"
+import { AlertTriangle, Check, LoaderCircle, ShieldAlert, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Textarea } from "@/components/ui/textarea"
-import { Input } from "@/components/ui/input"
 
 const presets = [
   { label: "Clean Page", text: "Welcome to the product documentation. Find setup instructions and API references here." },
@@ -37,36 +36,40 @@ function sanitizeSnippet(text: string) {
     .slice(0, 500)
 }
 
+type ExplainPayload = { explanation: string; severity_hint?: string; advice?: string }
+
 export function SimulatorSection() {
   const [text, setText] = useState(presets[0].text)
-  const [aiUrl, setAiUrl] = useState("http://localhost:8000")
-  const [aiKey, setAiKey] = useState("")
-  const [aiResult, setAiResult] = useState("")
+  const [aiResult, setAiResult] = useState<ExplainPayload | null>(null)
+  const [aiError, setAiError] = useState("")
   const [aiLoading, setAiLoading] = useState(false)
   const findings = useMemo(() => scanText(text), [text])
   const score = Math.max(0, 100 - findings.reduce((total, finding) => total + (finding.severity === "high" ? 32 : 18), 0))
 
   async function explainWithAI() {
     if (!findings.length) {
-      setAiResult("No findings to explain. Choose a threat preset or enter sample content first.")
+      setAiError("No findings to explain. Choose a threat preset or enter sample content first.")
+      setAiResult(null)
       return
     }
     setAiLoading(true)
-    setAiResult("")
+    setAiError("")
+    setAiResult(null)
     try {
-      const base = aiUrl.trim().replace(/\/$/, "")
-      const response = await fetch(`${base}/explain`, {
+      const response = await fetch("/api/explain", {
         method: "POST",
-        credentials: "omit",
-        headers: { "Content-Type": "application/json", ...(aiKey ? { "X-API-Key": aiKey } : {}) },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ snippet: sanitizeSnippet(text), category: findings[0].backendCategory, rule: findings[0].rule }),
       })
-      if (!response.ok) throw new Error(`Service returned ${response.status}`)
-      const result = await response.json()
-      const parts = [result.explanation, result.severity_hint ? `Severity: ${result.severity_hint}` : "", result.advice ? `Advice: ${result.advice}` : ""].filter(Boolean)
-      setAiResult(parts.length ? parts.join(" | ") : JSON.stringify(result))
+      const result = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(result.detail || `Service returned ${response.status}`)
+      setAiResult({
+        explanation: typeof result.explanation === "string" ? result.explanation : JSON.stringify(result),
+        severity_hint: typeof result.severity_hint === "string" ? result.severity_hint : "",
+        advice: typeof result.advice === "string" ? result.advice : "",
+      })
     } catch (error) {
-      setAiResult(error instanceof Error ? error.message : "Could not reach the explanation service.")
+      setAiError(error instanceof Error ? error.message : "Could not reach the explanation service.")
     } finally {
       setAiLoading(false)
     }
@@ -79,7 +82,7 @@ export function SimulatorSection() {
           <div><p className="font-mono text-xs uppercase tracking-[0.2em] text-primary">Interactive demo</p><h2 className="mt-3 text-4xl font-bold text-foreground md:text-5xl">SentinelX Live Threat Simulator</h2><p className="mt-4 max-w-2xl text-muted-foreground">Try sample page content to see how local pattern checks surface common browser AI risks. This demo is illustrative, not a substitute for the extension.</p></div>
           <div id="sim-score" aria-live="polite" className="min-w-36 rounded-lg border border-border bg-background px-5 py-3 font-mono text-lg font-semibold text-foreground">Score: {score}</div>
         </div>
-        <div className="mb-5 flex flex-wrap gap-2">{presets.map((preset) => <Button key={preset.label} type="button" variant="outline" size="sm" onClick={() => { setText(preset.text); setAiResult("") }}>{preset.label}</Button>)}</div>
+        <div className="mb-5 flex flex-wrap gap-2">{presets.map((preset) => <Button key={preset.label} type="button" variant="outline" size="sm" onClick={() => { setText(preset.text); setAiResult(null); setAiError("") }}>{preset.label}</Button>)}</div>
         <div className="grid gap-5 lg:grid-cols-2">
           <Card className="border-border bg-background">
             <CardHeader><CardTitle>Test page content</CardTitle><CardDescription>Paste a sample snippet. Analysis runs in this tab.</CardDescription></CardHeader>
@@ -93,11 +96,47 @@ export function SimulatorSection() {
           </Card>
         </div>
         <Card className="mt-5 border-border bg-background">
-          <CardHeader><CardTitle>Optional AI explanation</CardTitle><CardDescription>Nothing is sent unless you press Explain with AI. Only a redacted snippet (max 500 characters) and the matched rule are sent to the endpoint you specify.</CardDescription></CardHeader>
-          <CardContent className="flex flex-col gap-3">
-            <div className="grid gap-3 md:grid-cols-2"><Input id="ai-url" aria-label="AI explanation backend URL" value={aiUrl} onChange={(event) => setAiUrl(event.target.value)} placeholder="http://localhost:8000" /><Input id="ai-key" aria-label="AI explanation API key" type="password" autoComplete="off" value={aiKey} onChange={(event) => setAiKey(event.target.value)} placeholder="X-API-Key (from .env)" /></div>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center"><Button id="ai-explain-btn" type="button" onClick={explainWithAI} disabled={aiLoading}>{aiLoading && <LoaderCircle className="animate-spin" data-icon="inline-start" />}{aiLoading ? "Explaining…" : "Explain with AI"}</Button><p id="ai-result" aria-live="polite" className="text-sm leading-relaxed text-muted-foreground">{aiResult}</p></div>
-          </CardContent>
+          <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2">
+                <Sparkles className="size-4 text-primary" />
+                AI Threat Explanation
+              </CardTitle>
+              <CardDescription className="mt-1">
+                Nothing is sent unless you click Explain with AI. Only a redacted snippet (max 500 characters) and the matched rule are analyzed.
+              </CardDescription>
+            </div>
+            <Button id="ai-explain-btn" type="button" onClick={explainWithAI} disabled={aiLoading || !findings.length} className="shrink-0">
+              {aiLoading && <LoaderCircle className="animate-spin" data-icon="inline-start" />}
+              {aiLoading ? "Explaining…" : "Explain with AI"}
+            </Button>
+          </CardHeader>
+          {(aiResult || aiError) && (
+            <CardContent id="ai-result" aria-live="polite" className="border-t border-border pt-4">
+              {aiError ? (
+                <p className="text-sm text-primary">{aiError}</p>
+              ) : aiResult ? (
+                <div className="grid gap-3 md:grid-cols-3">
+                  <div className="rounded-lg border border-border bg-card p-3.5 md:col-span-1">
+                    <p className="font-mono text-xs uppercase tracking-wider text-primary">Explanation</p>
+                    <p className="mt-1.5 text-sm leading-relaxed text-foreground">{aiResult.explanation}</p>
+                  </div>
+                  {aiResult.severity_hint && (
+                    <div className="rounded-lg border border-border bg-card p-3.5">
+                      <p className="font-mono text-xs uppercase tracking-wider text-primary">Severity Hint</p>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{aiResult.severity_hint}</p>
+                    </div>
+                  )}
+                  {aiResult.advice && (
+                    <div className="rounded-lg border border-border bg-card p-3.5">
+                      <p className="font-mono text-xs uppercase tracking-wider text-primary">Recommended Action</p>
+                      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{aiResult.advice}</p>
+                    </div>
+                  )}
+                </div>
+              ) : null}
+            </CardContent>
+          )}
         </Card>
       </div>
     </section>
