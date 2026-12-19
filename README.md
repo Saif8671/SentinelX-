@@ -127,7 +127,7 @@ To report a false positive, use the template in [docs/FALSE_POSITIVE_TEMPLATE.md
 
 - Saif — Lead / Extension Architecture
 - Razan — Backend & Security Fixes
-- Nabila — Contributor
-- Shakir — Contributor
+- Nabila — Frontend
+- Shakir — Documentation and demo 
 
 The repository is licensed under the MIT License — see [LICENSE](LICENSE).
