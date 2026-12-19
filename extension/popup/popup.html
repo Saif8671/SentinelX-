@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <title>SentinelX</title>
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -10,9 +11,7 @@
     <header class="header">
       <div class="brand">
         <div class="logo" aria-hidden="true">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-          </svg>
+          <img src="../icons/icon48.png" alt="" width="24" height="24" />
         </div>
         <div>
           <div class="brand-name">SentinelX</div>
@@ -36,6 +35,15 @@
       <section id="panel-timeline" class="panel active"></section>
       <section id="panel-compare" class="panel"></section>
       <section id="panel-settings" class="panel">
+        <div class="setting-card">
+          <label class="toggle-row">
+            <div>
+              <div class="setting-title">Dark mode</div>
+              <div class="setting-desc">Switch the SentinelX popup between the default light theme and dark theme.</div>
+            </div>
+            <input type="checkbox" id="toggle-theme" />
+          </label>
+        </div>
         <div class="setting-card">
           <label class="toggle-row">
             <div>

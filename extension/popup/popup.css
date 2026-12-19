@@ -11,6 +11,19 @@
   --border: #E2E8F0;
 }
 
+[data-theme="dark"] {
+  --high: #EF4444;
+  --medium: #F59E0B;
+  --low: #60A5FA;
+  --safe: #22C55E;
+  --brand: #818CF8;
+  --text: #F8FAFC;
+  --muted: #94A3B8;
+  --bg: #0B1120;
+  --card: #0F172A;
+  --border: #1E293B;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -53,11 +66,22 @@ html, body {
   width: 34px;
   height: 34px;
   border-radius: 9px;
-  background: #EEF2FF;
-  color: var(--brand);
+  background: #FEF2F2;
+  color: var(--high);
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+}
+
+[data-theme="dark"] .logo {
+  background: #2A1215;
+}
+
+.logo img {
+  display: block;
+  width: 24px;
+  height: 24px;
 }
 
 .brand-name {

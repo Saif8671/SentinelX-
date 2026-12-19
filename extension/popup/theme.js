@@ -1,4 +1,4 @@
-// Theme handling for SentinelX (Dark is the default)
+// Theme handling for SentinelX (Light pre-merge theme is default; Dark mode via toggle)
 (function () {
   'use strict';
 
@@ -6,9 +6,9 @@
 
   function readTheme() {
     try {
-      return localStorage.getItem(STORAGE_KEY) === 'light' ? 'light' : 'dark';
+      return localStorage.getItem(STORAGE_KEY) === 'dark' ? 'dark' : 'light';
     } catch {
-      return 'dark';
+      return 'light';
     }
   }
 
