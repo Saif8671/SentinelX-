@@ -11,7 +11,22 @@ It detects:
 - hidden AI instructions in hidden page text;
 - form action tampering and cross-domain sensitive form submissions;
 - suspicious requests to domains outside the session allowlist, including boolean-only sensitive-data signals;
-- sensitive pastes on supported AI chat sites through the paste guard.
+- sensitive pastes and file uploads on supported AI chat sites through the paste guard.
+
+## Repository Structure
+
+```text
+SentinelX-/
+├── extension/          # Manifest V3 Chrome extension (scanners, guards, rules, popup, icons)
+├── backend/            # FastAPI /explain service (Groq/OpenAI-compatible + template fallback)
+├── website/            # Next.js landing page, /guide, /demo-script, and live Threat Simulator
+├── test-pages/         # Dual-port Node server & attack/control test pages (ports 3000 & 9999)
+├── tests/              # Automated Node & browser unit-test suites
+├── docs/               # Build log, audits, known limits, freeze checklist, submission doc, plan PDF
+├── demo/               # 3-minute demo script and browser test recordings
+├── design/             # Design tokens and UI mockups
+└── render.yaml         # Render deployment blueprint for backend/
+```
 
 ## 2. Install
 
