@@ -33,11 +33,14 @@
       const raw = typeof document.cookie === 'string' ? document.cookie : '';
       if (!raw) return [];
       const tokens = [];
+      const sessionCookieName = /sess|sid|token|auth|jwt|csrf|login|secret|pass/i;
+      const hostname = location.hostname;
       const pairs = raw.split(';');
       for (let i = 0; i < pairs.length; i++) {
         const eq = pairs[i].indexOf('=');
+        const name = (eq !== -1 ? pairs[i].slice(0, eq) : pairs[i]).trim();
         const val = (eq !== -1 ? pairs[i].slice(eq + 1) : pairs[i]).trim();
-        if (val.length >= 8) tokens.push(val);
+        if (sessionCookieName.test(name) && val.length >= 8 && !hostname.includes(val.replace(/^\./, ''))) tokens.push(val);
       }
       return tokens;
     } catch {
@@ -57,7 +60,14 @@
   function urlMatchesSensitive(rawUrl, cookieTokens) {
     try {
       const u = new URL(String(rawUrl || ''), window.location.href);
-      return textMatchesSensitive(u.search || '', cookieTokens);
+      const query = (u.search || '').slice(0, MAX_INSPECT_LEN);
+      for (let i = 0; i < cookieTokens.length; i++) {
+        if (query.includes(cookieTokens[i])) return true;
+      }
+      for (const key of u.searchParams.keys()) {
+        if (SENSITIVE_KEY_RE.test(key)) return true;
+      }
+      return false;
     } catch {
       return false;
     }
