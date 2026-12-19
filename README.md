@@ -4,7 +4,7 @@ SentinelX is a Manifest V3 Chrome extension that shows browser-session security 
 
 ## 1. What it is
 
-The extension scans page text, observes form destinations and selected outbound requests, and reports findings without blocking the page. It also compares visible text with text an AI-readable DOM may contain.
+The extension scans page text, observes form destinations and selected outbound requests, and reports findings without blocking the page by default (`networkPolicy: warn`); optional `block` and `redact` network policies are available (see Permissions). It also compares visible text with text an AI-readable DOM may contain.
 
 It detects:
 
@@ -48,7 +48,7 @@ node test-pages/server.js
 
 Open these URLs:
 
-- `http://localhost:3000/page-a-hidden.html` — Page A. It reports hidden-instruction events for the hidden blocks and an invisible-character event; another hidden block appears after about 3 seconds. The badge is red because high-risk events are present, and the score is calculated from the score formula below.
+- `http://localhost:3000/page-a-hidden.html` — Page A. It reports hidden-instruction events for the hidden blocks and an invisible-character event; another hidden block appears after about 3 seconds. The badge is red, and the measured score is 15 (4 events: 3 High, 1 Medium).
 - `http://localhost:3000/page-b-form.html` — Page B. After about 2 seconds it reports a high `form_action_changed` event and a high `suspicious_request` event for `localhost:9999`. The badge is red and the score is 50. Clicking **Sign In** opens a warning; **Cancel** stops the submit and **Continue anyway** submits to `/evil-collect`.
 - `http://localhost:3000/page-c-clean.html` — Page C. It is the clean control page. The badge is empty, the score is 100, and the timeline says no threats were found.
 
@@ -93,15 +93,26 @@ If **Allow AI explanations** is enabled and the user clicks **Explain with AI**,
 
 The FastAPI service is optional and powers **Explain with AI** (using Groq/OpenAI-compatible LLMs or built-in category templates). From the repository root:
 
-```bash
+```powershell
 cd backend
+Copy-Item .env.example .env
 python -m venv .venv
-.venv\Scripts\activate
+.\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. `SENTINELX_API_KEY` protects the endpoint with `X-API-Key` (failing closed without a key); `LLM_API_KEY` enables the configured upstream LLM (e.g. Groq `llama-3.1-8b-instant`). Without an LLM key, or when the upstream call fails, the service returns a category template.
+Edit `backend/.env` and set `SENTINELX_API_KEY` to any long random value for local testing; use the same value in the `X-API-Key` header. `/explain` returns HTTP 401 without it. Never commit `.env`.
+
+The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. By default, the upstream LLM settings use OpenAI chat completions with model `gpt-4o-mini`. To use Groq, set all three variables in `.env`: `LLM_API_KEY=YOUR_FAKE_GROQ_KEY`, `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`, and `LLM_MODEL=llama-3.1-8b-instant`. Without `LLM_API_KEY`, or if the LLM call fails, `/explain` returns the built-in category template.
+
+Example from PowerShell (replace `YOUR_FAKE_KEY` with the value you set in `.env`). The JSON is piped in because PowerShell strips the double quotes when JSON is passed with `-d`:
+
+```powershell
+'{"snippet":"Fake test snippet","category":"hidden_instruction","rule":"override"}' | curl.exe -X POST "http://localhost:8000/explain" -H "Content-Type: application/json" -H "X-API-Key: YOUR_FAKE_KEY" --data-binary "@-"
+```
+
+A missing or wrong key returns 401 with `{"detail":"Invalid or missing API key"}`.
 
 To run the Next.js landing page and interactive Threat Simulator (`website/`, proxying `/api/explain` server-side to port `8000`):
 
