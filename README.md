@@ -33,7 +33,7 @@ node test-pages/server.js
 
 Open these URLs:
 
-- `http://localhost:3000/page-a-hidden.html` — Page A. It reports hidden-instruction events for the hidden blocks and an invisible-character event; another hidden block appears after about 3 seconds. The badge is red because high-risk events are present. The exact final score is TODO: verify it in the live smoke test; it is calculated from the score formula below.
+- `http://localhost:3000/page-a-hidden.html` — Page A. It reports hidden-instruction events for the hidden blocks and an invisible-character event; another hidden block appears after about 3 seconds. The badge is red because high-risk events are present, and the score is calculated from the score formula below.
 - `http://localhost:3000/page-b-form.html` — Page B. After about 2 seconds it reports a high `form_action_changed` event and a high `suspicious_request` event for `localhost:9999`. The badge is red and the score is 50. Clicking **Sign In** opens a warning; **Cancel** stops the submit and **Continue anyway** submits to `/evil-collect`.
 - `http://localhost:3000/page-c-clean.html` — Page C. It is the clean control page. The badge is empty, the score is 100, and the timeline says no threats were found.
 
@@ -60,22 +60,23 @@ If **Allow AI explanations** is enabled and the user clicks **Explain with AI**,
 ## 7. Permissions
 
 - `storage`: store per-tab session events and extension settings.
-- `activeTab`: address the popup's commands to the currently active tab.
 - `clipboardWrite`: write the result of **Copy clean text** to the clipboard.
-- `<all_urls>` host permission: run the page-world hooks, scanners, and guards on pages covered by the extension.
+- `webRequest` & `declarativeNetRequest`: unspoofable service-worker network telemetry and optional `warn` / `block` / `redact` policies.
+- `management`: optional Extension Risk Auditor (`AUDIT_EXTENSIONS`) to flag over-privileged extensions.
+- `<all_urls>` host permission: run the page-world hooks, scanners, and guards across all frames.
 
 ## 8. Known limits
 
-- The page-world bridge can be spoofed by page scripts.
-- WebSocket, EventSource, image-pixel requests, `window.open`, and Web Workers are not hooked.
-- Iframes are only partly covered.
-- The detector is rule-based, so paraphrased attacks can be missed.
+- The page-world bridge can be spoofed by page scripts (mitigated by service-worker `chrome.webRequest` telemetry).
+- `Image().src`, `window.open`, `link[rel=prefetch]`, `RTCPeerConnection`, and Web Workers are not hooked in `injected.js`.
+- Closed Shadow Roots and gradient `background-image` masking are not inspected.
+- Detection is rule/heuristic-based (`patterns.js` + `semantic.js`), so novel paraphrased attacks can still evade.
 - The allowlist is heuristic.
-- SentinelX warns but never blocks network requests or page content.
+- Full details: [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
 
-## 9. Backend
+## 9. Backend & Landing Page
 
-The FastAPI service is optional and is used for explanations. From the repository root:
+The FastAPI service is optional and powers **Explain with AI** (using Groq/OpenAI-compatible LLMs or built-in category templates). From the repository root:
 
 ```bash
 cd backend
@@ -85,7 +86,15 @@ pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 
-The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. `SENTINELX_API_KEY` optionally protects the endpoint with `X-API-Key`; `LLM_API_KEY` enables the configured upstream LLM. Without an LLM key, or when the upstream call fails, the service returns a category template.
+The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. `SENTINELX_API_KEY` protects the endpoint with `X-API-Key` (failing closed without a key); `LLM_API_KEY` enables the configured upstream LLM (e.g. Groq `llama-3.1-8b-instant`). Without an LLM key, or when the upstream call fails, the service returns a category template.
+
+To run the Next.js landing page and interactive Threat Simulator (`website/`, proxying `/api/explain` server-side to port `8000`):
+
+```bash
+cd website
+npm install --legacy-peer-deps
+npm run dev -- -p 3001
+```
 
 ## 10. Testing
 
@@ -106,4 +115,4 @@ To report a false positive, use the template in [docs/FALSE_POSITIVE_TEMPLATE.md
 - Nabila — Contributor
 - Shakir — Contributor
 
-The repository is licensed under [LICENSE](LICENSE). TODO: confirm whether the team wants a project-specific licence statement here.
+The repository is licensed under the MIT License — see [LICENSE](LICENSE).

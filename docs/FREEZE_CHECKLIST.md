@@ -11,6 +11,7 @@
 - [x] Privacy, permission, and cross-owner audits documented (`docs/AUDIT_REPORT.md`)
 - [x] False-positive report template created (`docs/FALSE_POSITIVE_TEMPLATE.md`)
 - [x] Team roles updated in `README.md`
-- [x] Project landing page created (`website/index.html`)
-- [ ] Final live Chrome smoke test (`docs/smoke-test.md`) executed in browser after P0/P1 build
+- [x] Project landing page & live `/api/explain` simulator (`website/app/page.tsx`, `website/app/api/explain/route.ts`)
+- [x] Live Chrome smoke test (`docs/smoke-test.md`) and real-site verification (`example.com`, `news.ycombinator.com`, `github.com/Saif8671/SentinelX-`)
+- [x] ForgeHacks submission document (`docs/SUBMISSION.md`)
 - [ ] Final freeze tag created on `main` (24 Dec 2026)

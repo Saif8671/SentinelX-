@@ -74,8 +74,8 @@
 
     if (showFn) {
       showFn({
-        currentOrigin: global.location.origin,
-        destOrigin: 'Synthetic Agent Action (HITL Gate)',
+        fromDomain: global.location.host || global.location.hostname || 'current page',
+        toDomain: 'Synthetic Agent Action (HITL Gate)',
         onCancel: () => {},
         onContinue: () => {
           approvedTargets.add(target);
