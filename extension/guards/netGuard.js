@@ -152,18 +152,20 @@
     reportedRiskByDomain.set(info.reg, nextRisk);
     if (!emitEvent) return;
 
-    emitEvent(
-      SX.makeEvent({
-        type: 'suspicious_request',
-        risk: nextRisk,
-        title: `Request to unknown domain: ${info.host}`,
-        reason: isSensitive
-          ? `Sensitive payload indicator detected in ${payload.api || payload.kind} to ${info.host}`
-          : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
-        evidence: `${payload.method || 'GET'} ${info.host}`,
-        location: info.host
-      })
-    );
+    const event = SX.makeEvent({
+      type: 'suspicious_request',
+      risk: nextRisk,
+      title: `Request to unknown domain: ${info.host}`,
+      reason: isSensitive
+        ? `Sensitive payload indicator detected in ${payload.api || payload.kind} to ${info.host}`
+        : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
+      evidence: `${payload.method || 'GET'} ${info.host}`,
+      location: info.host
+    });
+    if (!isSensitive) {
+      Object.assign(event, { group: 'unknown-domains', domains: [info.host] });
+    }
+    emitEvent(event);
   }
 
   SX.handleRequestSignal = handleRequestSignal;

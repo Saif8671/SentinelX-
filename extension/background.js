@@ -126,17 +126,64 @@ async function addEvent(tabId, event, page) {
       events = await getEvents(tabId);
     }
 
-    const duplicateIndex = events.findIndex(
-      (e) => e.type === event.type && e.evidence === event.evidence && e.location === event.location
-    );
-    if (duplicateIndex !== -1) {
-      if (RISK_RANK[event.risk] > RISK_RANK[events[duplicateIndex].risk]) {
-        events[duplicateIndex] = event;
+    if (event.group !== 'unknown-domains' && event.type === 'suspicious_request' && event.risk === 'high') {
+      const summaryIndex = events.findIndex(
+        (e) => e.group === 'unknown-domains' && Array.isArray(e.domains) && e.domains.includes(event.location)
+      );
+      if (summaryIndex !== -1) {
+        const summary = events[summaryIndex];
+        const domains = summary.domains.filter((domain) => domain !== event.location);
+        summary.domains = domains;
+        if (domains.length === 0) {
+          events.splice(summaryIndex, 1);
+        } else if (domains.length === 1) {
+          const host = domains[0];
+          summary.title = `Request to unknown domain: ${host}`;
+          summary.evidence = host;
+          summary.location = host;
+        } else {
+          const visibleDomains = domains.slice(0, 3);
+          const remaining = domains.length - visibleDomains.length;
+          summary.title = `Requests to ${domains.length} unknown domains`;
+          summary.evidence = `${domains.length} domains: ${visibleDomains.join(', ')}${remaining > 0 ? ` (+${remaining} more)` : ''}`.slice(0, 200);
+          summary.location = 'multiple domains';
+        }
+      }
+    }
+
+    if (event.group === 'unknown-domains' && Array.isArray(event.domains)) {
+      const summaryIndex = events.findIndex((e) => e.group === event.group);
+      if (summaryIndex === -1) {
+        events.push(event);
       } else {
-        return;
+        const summary = events[summaryIndex];
+        const domains = Array.from(new Set([
+          ...(Array.isArray(summary.domains) ? summary.domains : []),
+          ...event.domains
+        ])).slice(0, 100);
+        summary.domains = domains;
+        summary.time = event.time;
+        if (domains.length > 1) {
+          const visibleDomains = domains.slice(0, 3);
+          const remaining = domains.length - visibleDomains.length;
+          summary.title = `Requests to ${domains.length} unknown domains`;
+          summary.evidence = `${domains.length} domains: ${visibleDomains.join(', ')}${remaining > 0 ? ` (+${remaining} more)` : ''}`.slice(0, 200);
+          summary.location = 'multiple domains';
+        }
       }
     } else {
-      events.push(event);
+      const duplicateIndex = events.findIndex(
+        (e) => e.type === event.type && e.evidence === event.evidence && e.location === event.location
+      );
+      if (duplicateIndex !== -1) {
+        if (RISK_RANK[event.risk] > RISK_RANK[events[duplicateIndex].risk]) {
+          events[duplicateIndex] = event;
+        } else {
+          return;
+        }
+      } else {
+        events.push(event);
+      }
     }
     const capped = capEvents(events);
     await chrome.storage.session.set({ [key]: capped });
