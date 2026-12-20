@@ -70,7 +70,33 @@
 
       const evidenceBox = document.createElement('div');
       evidenceBox.className = 'evidence-box';
-      evidenceBox.textContent = ev.evidence || '(no snippet)';
+      const evidenceText = ev.evidence || '(no snippet)';
+      evidenceBox.textContent = evidenceText;
+
+      function renderHighlightedEvidence(term) {
+        evidenceBox.textContent = '';
+        const cleanTerm = String(term || '').trim();
+        if (!cleanTerm) {
+          evidenceBox.textContent = evidenceText;
+          return;
+        }
+        const idx = evidenceText.toLowerCase().indexOf(cleanTerm.toLowerCase());
+        if (idx === -1) {
+          evidenceBox.textContent = evidenceText;
+          return;
+        }
+        if (idx > 0) {
+          evidenceBox.appendChild(document.createTextNode(evidenceText.slice(0, idx)));
+        }
+        const mark = document.createElement('mark');
+        mark.className = 'evidence-mark';
+        mark.textContent = evidenceText.slice(idx, idx + cleanTerm.length);
+        evidenceBox.appendChild(mark);
+        const rest = evidenceText.slice(idx + cleanTerm.length);
+        if (rest) {
+          evidenceBox.appendChild(document.createTextNode(rest));
+        }
+      }
 
       const locLine = document.createElement('div');
       locLine.className = 'location-line';
@@ -94,17 +120,49 @@
         toggleBtn.textContent = 'Hide evidence';
         try {
           const res = await onExplain(ev.id);
+          if (res.highlight) {
+            renderHighlightedEvidence(res.highlight);
+          }
           explainBox.style.display = 'block';
           explainBox.innerHTML = '';
           const p1 = document.createElement('div');
           p1.textContent = res.explanation || 'No explanation available.';
           explainBox.appendChild(p1);
+          if (res.severity_hint) {
+            const pSev = document.createElement('div');
+            pSev.style.marginTop = '4px';
+            pSev.style.fontSize = '11px';
+            pSev.textContent = `Severity: ${res.severity_hint}`;
+            explainBox.appendChild(pSev);
+          }
           if (res.advice) {
             const p2 = document.createElement('div');
             p2.style.marginTop = '4px';
             p2.style.fontWeight = '600';
             p2.textContent = res.advice;
             explainBox.appendChild(p2);
+          }
+          if (res.highlight) {
+            const pHl = document.createElement('div');
+            pHl.style.marginTop = '4px';
+            pHl.style.fontSize = '11px';
+            const lbl = document.createElement('strong');
+            lbl.textContent = 'Flagged: ';
+            const mark = document.createElement('mark');
+            mark.className = 'evidence-mark';
+            mark.textContent = res.highlight;
+            pHl.append(lbl, mark);
+            explainBox.appendChild(pHl);
+          }
+          if (res.source === 'template') {
+            const pNote = document.createElement('div');
+            pNote.style.marginTop = '4px';
+            pNote.style.fontSize = '11px';
+            pNote.style.opacity = '0.75';
+            pNote.textContent = res.reason === 'disabled'
+              ? 'Local template shown (AI explanations are disabled in Settings).'
+              : 'Local template shown (AI backend unreachable).';
+            explainBox.appendChild(pNote);
           }
         } catch {
           explainBox.style.display = 'block';

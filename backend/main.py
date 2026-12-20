@@ -34,6 +34,7 @@ class ExplainResponse(BaseModel):
     explanation: str
     severity_hint: str
     advice: str
+    highlight: str = ""
 
 
 async def require_api_key(

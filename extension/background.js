@@ -2,11 +2,11 @@
 importScripts('config.js', 'rules/templates.js');
 
 const MAX_EVENTS_PER_TAB = 200;
-const EXPLAIN_TIMEOUT_MS = 4000;
+const EXPLAIN_TIMEOUT_MS = 10000;
 const TAB_RELAY_TIMEOUT_MS = 3000;
 
 const DEFAULT_SETTINGS = {
-  aiExplain: false,
+  aiExplain: true,
   allowlist: [],
   highlight: false,
   pasteGuard: true,
@@ -262,7 +262,7 @@ async function explainEvent(tabId, eventId) {
 
   const settings = await getSettings();
   if (!settings.aiExplain) {
-    return { ...tpl, source: 'template' };
+    return { ...tpl, source: 'template', reason: 'disabled' };
   }
 
   const baseUrl = (self.SentinelXConfig && self.SentinelXConfig.BACKEND_URL) || 'http://localhost:8000';
@@ -299,6 +299,7 @@ async function explainEvent(tabId, eventId) {
       explanation: data.explanation,
       severity_hint: typeof data.severity_hint === 'string' ? data.severity_hint.slice(0, 300) : '',
       advice: typeof data.advice === 'string' ? data.advice.slice(0, 300) : '',
+      highlight: typeof data.highlight === 'string' ? data.highlight.slice(0, 300) : '',
       source: 'backend'
     };
   } catch {

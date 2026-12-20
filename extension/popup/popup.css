@@ -261,6 +261,14 @@ html, body {
   margin-bottom: 6px;
 }
 
+.evidence-mark {
+  background: #FEF08A;
+  color: #991B1B;
+  border-radius: 3px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+
 .location-line {
   font-size: 11px;
   color: var(--muted);

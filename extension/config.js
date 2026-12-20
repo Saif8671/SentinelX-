@@ -7,8 +7,8 @@
   const CONFIG = {
     BACKEND_URL: 'http://localhost:8000',
     KEY_HEADER_NAME: 'X-API-Key',
-    API_KEY: '',
-    REQUEST_TIMEOUT_MS: 4000,
+    API_KEY: 'sentinelx-local-dev-key',
+    REQUEST_TIMEOUT_MS: 10000,
     SNIPPET_MAX: 500
   };
 
