@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import re
-from typing import Dict
+from typing import Dict, List, Optional, Tuple
 
 import httpx
 
@@ -66,16 +66,97 @@ def _cache_result(key: str, result: Dict[str, str]) -> None:
         _CACHE.pop(next(iter(_CACHE)))
 
 
+_REFUSAL_PHRASES = (
+    "i'm sorry",
+    "i am sorry",
+    "i can't help",
+    "i cannot",
+    "can't assist",
+    "cannot assist",
+)
+
+
+def _get_llm_candidates() -> List[Tuple[str, str, str]]:
+    """Return ordered (api_url, api_key, model) candidates for primary and fallback LLMs."""
+    api_key = os.getenv("LLM_API_KEY", "").strip()
+    api_url = os.getenv("LLM_API_URL", "https://api.openai.com/v1/chat/completions").strip()
+    model = os.getenv("LLM_MODEL", "gpt-4o-mini").strip()
+
+    candidates: List[Tuple[str, str, str]] = []
+    if api_key and api_url and model:
+        candidates.append((api_url, api_key, model))
+
+    fallback_url = os.getenv("LLM_FALLBACK_API_URL", "").strip() or api_url
+    fallback_key = os.getenv("LLM_FALLBACK_API_KEY", "").strip() or api_key
+    fallback_model = os.getenv("LLM_FALLBACK_MODEL", "").strip()
+    if fallback_key and fallback_url and fallback_model:
+        fallback = (fallback_url, fallback_key, fallback_model)
+        if fallback not in candidates:
+            candidates.append(fallback)
+
+    return candidates
+
+
+async def _request_llm_explanation(
+    client: httpx.AsyncClient,
+    api_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> Optional[Dict[str, str]]:
+    """Call a single chat-completions endpoint and validate the returned JSON fields."""
+    try:
+        resp = await asyncio.wait_for(
+            client.post(
+                api_url,
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model,
+                    "temperature": 0.2,
+                    "max_tokens": 1000,
+                    "messages": [
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                },
+            ),
+            timeout=4.0,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"]
+        parsed = json.loads(content)
+        result = {
+            "explanation": str(parsed.get("explanation") or "").strip(),
+            "severity_hint": str(parsed.get("severity_hint") or "").strip(),
+            "advice": str(parsed.get("advice") or "").strip(),
+        }
+        if any(not value for value in result.values()):
+            return None
+
+        if any(
+            phrase in result[field].replace("\u2019", "'").replace("\u2018", "'").lower()
+            for field in ("explanation", "advice")
+            for phrase in _REFUSAL_PHRASES
+        ):
+            return None
+
+        return result
+    except Exception:
+        return None
+
+
 async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, str]:
     key = _cache_key(category, rule, snippet)
     if key in _CACHE:
         return _CACHE[key]
 
-    api_key = os.getenv("LLM_API_KEY", "").strip()
-    api_url = os.getenv("LLM_API_URL", "https://api.openai.com/v1/chat/completions").strip()
-    model = os.getenv("LLM_MODEL", "gpt-4o-mini").strip()
-
-    if not api_key:
+    candidates = _get_llm_candidates()
+    if not candidates:
         result = get_template(category)
         _cache_result(key, result)
         return result
@@ -97,49 +178,13 @@ async def explain_snippet(snippet: str, category: str, rule: str) -> Dict[str, s
     safe_snippet = re.sub(r"</?snippet>", "", snippet, flags=re.IGNORECASE)
     user_prompt = f"Category: {category}\nRule: {rule}\n<snippet>{safe_snippet}</snippet>"
 
-    try:
-        async with httpx.AsyncClient(timeout=4.0) as client:
-            resp = await asyncio.wait_for(
-                client.post(
-                    api_url,
-                    headers={
-                        "Authorization": f"Bearer {api_key}",
-                        "Content-Type": "application/json",
-                    },
-                    json={
-                        "model": model,
-                        "temperature": 0.2,
-                        "max_tokens": 1000,
-                        "messages": [
-                            {"role": "system", "content": system_prompt},
-                            {"role": "user", "content": user_prompt},
-                        ],
-                    },
-                ),
-                timeout=4.0,
+    async with httpx.AsyncClient(timeout=4.0) as client:
+        for api_url, api_key, model in candidates:
+            result = await _request_llm_explanation(
+                client, api_url, api_key, model, system_prompt, user_prompt
             )
-            resp.raise_for_status()
-            data = resp.json()
-            content = data["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
-            result = {
-                "explanation": str(parsed.get("explanation") or "").strip(),
-                "severity_hint": str(parsed.get("severity_hint") or "").strip(),
-                "advice": str(parsed.get("advice") or "").strip(),
-            }
-            if any(not value for value in result.values()):
-                return get_template(category)
+            if result is not None:
+                _cache_result(key, result)
+                return result
 
-            refusal_phrases = ("i'm sorry", "i am sorry", "i can't help", "i cannot", "can't assist", "cannot assist")
-            if any(
-                phrase in result[field].replace("\u2019", "'").replace("\u2018", "'").lower()
-                for field in ("explanation", "advice")
-                for phrase in refusal_phrases
-            ):
-                return get_template(category)
-
-            _cache_result(key, result)
-            return result
-    except Exception:
-        result = get_template(category)
-        return result
+    return get_template(category)
