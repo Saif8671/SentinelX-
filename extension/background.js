@@ -104,6 +104,8 @@ function capEvents(events) {
   return list;
 }
 
+const RISK_RANK = { low: 1, medium: 2, high: 3 };
+
 async function addEvent(tabId, event, page) {
   if (tabId == null || !event) return;
   return withTabLock(tabId, async () => {
@@ -124,12 +126,18 @@ async function addEvent(tabId, event, page) {
       events = await getEvents(tabId);
     }
 
-    const dup = events.some(
+    const duplicateIndex = events.findIndex(
       (e) => e.type === event.type && e.evidence === event.evidence && e.location === event.location
     );
-    if (dup) return;
-
-    events.push(event);
+    if (duplicateIndex !== -1) {
+      if (RISK_RANK[event.risk] > RISK_RANK[events[duplicateIndex].risk]) {
+        events[duplicateIndex] = event;
+      } else {
+        return;
+      }
+    } else {
+      events.push(event);
+    }
     const capped = capEvents(events);
     await chrome.storage.session.set({ [key]: capped });
     await updateBadge(tabId, capped);

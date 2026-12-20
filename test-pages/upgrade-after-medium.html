@@ -1,0 +1,15 @@
+<!-- Expected result: the sensitive POST upgrades the same host's event from Medium to High; the value is hardcoded and fake. -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Upgrade After Medium Test</title>
+  <script>
+    fetch('http://localhost:9999/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
+    setTimeout(() => fetch('http://localhost:9999/b', { method: 'POST', body: 'password=FAKE-DEMO-123' }).catch(() => {}), 500);
+  </script>
+</head>
+<body>
+  <pre id="out">This page sends a harmless POST then a sensitive POST to the same host with a hardcoded fake value.</pre>
+</body>
+</html>
