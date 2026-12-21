@@ -1,15 +1,16 @@
-<!-- Expected result: the sensitive POST upgrades the same host's event from Medium to High; the value is hardcoded and fake. -->
+<!-- Expected result: the sensitive POST upgrades the same host's event from Medium to High (score 75). The page sets its own fake session cookie and sends the same hardcoded fake value, so the corroborated rule matches. All values are fake and hardcoded; the page never reads document.cookie. -->
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <title>Upgrade After Medium Test</title>
   <script>
+    document.cookie = 'demo_session=FAKE-DEMO-123; path=/';
     fetch('http://localhost:9999/a', { method: 'POST', body: 'hello=world' }).catch(() => {});
-    setTimeout(() => fetch('http://localhost:9999/b', { method: 'POST', body: 'password=FAKE-DEMO-123' }).catch(() => {}), 500);
+    setTimeout(() => fetch('http://localhost:9999/b', { method: 'POST', body: 'demo_session=FAKE-DEMO-123' }).catch(() => {}), 500);
   </script>
 </head>
 <body>
-  <pre id="out">This page sends a harmless POST then a sensitive POST to the same host with a hardcoded fake value.</pre>
+  <pre id="out">This page sends a harmless POST, then a POST with its own fake session cookie value to the same host.</pre>
 </body>
 </html>
