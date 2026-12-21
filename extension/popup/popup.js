@@ -47,6 +47,10 @@
     }
 
     const res = await sendMsg({ type: 'GET_EVENTS' });
+    const degBanner = document.getElementById('degraded-banner');
+    if (degBanner) {
+      degBanner.style.display = res.degraded ? 'block' : 'none';
+    }
     updateScoreRing(res.score);
     window.SentinelXTimeline.renderTimeline(panelTimeline, res.events || [], async (eventId) => {
       return await sendMsg({ type: 'EXPLAIN', eventId });

@@ -97,11 +97,20 @@
   }
   window.addEventListener('message', onPortInit, true);
   window.dispatchEvent(new CustomEvent('__sx_ready'));
-  // Fail closed: if handshake hasn't completed within 100ms, expire listener and reject late ports
+  // Fail closed: if handshake hasn't completed within 100ms, expire listener and flag degraded monitoring
   setTimeout(() => {
     if (!handshakeDone) {
       handshakeDone = true;
       window.removeEventListener('message', onPortInit, true);
+      if (window === window.top) {
+        try {
+          chrome.runtime.sendMessage({ type: 'BRIDGE_DEGRADED' }, () => {
+            void chrome.runtime.lastError;
+          });
+        } catch {
+          // Ignore if extension context invalidated
+        }
+      }
     }
   }, 100);
 

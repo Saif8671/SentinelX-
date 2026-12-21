@@ -41,6 +41,10 @@ function urlKey(tabId) {
   return `url:${tabId}`;
 }
 
+function degradedKey(tabId) {
+  return `degraded:${tabId}`;
+}
+
 function stripHash(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -75,17 +79,21 @@ async function updateBadge(tabId, events) {
   const list = events || (await getEvents(tabId));
   const { counts } = scoreOf(list);
   const flagged = counts.high + counts.medium;
+  const degData = await chrome.storage.session.get(degradedKey(tabId));
+  const isDegraded = Boolean(degData[degradedKey(tabId)]);
 
   try {
-    await chrome.action.setBadgeText({
-      tabId,
-      text: flagged > 0 ? String(flagged) : ''
-    });
     if (flagged > 0) {
+      await chrome.action.setBadgeText({ tabId, text: String(flagged) });
       await chrome.action.setBadgeBackgroundColor({
         tabId,
         color: counts.high > 0 ? '#D32F2F' : '#F9A825'
       });
+    } else if (isDegraded) {
+      await chrome.action.setBadgeText({ tabId, text: '!' });
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: '#F59E0B' });
+    } else {
+      await chrome.action.setBadgeText({ tabId, text: '' });
     }
   } catch {
     // Tab may have been closed
@@ -194,7 +202,7 @@ async function addEvent(tabId, event, page) {
 async function clearEvents(tabId) {
   if (tabId == null) return;
   return withTabLock(tabId, async () => {
-    await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId)]);
+    await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId), degradedKey(tabId)]);
     await updateBadge(tabId, []);
   });
 }
@@ -435,7 +443,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
       if (prevBase !== nextBase) {
         await chrome.storage.session.set({ [urlKey(tabId)]: nextBase });
         if (storedPage && storedPage.url === nextBase) return;
-        await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId)]);
+        await chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId), degradedKey(tabId)]);
         await updateBadge(tabId, []);
       }
     });
@@ -443,7 +451,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId), urlKey(tabId)]);
+  chrome.storage.session.remove([eventsKey(tabId), pageKey(tabId), urlKey(tabId), degradedKey(tabId)]);
 });
 
 chrome.tabs.onActivated.addListener((activeInfo) => {
@@ -480,7 +488,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             return { ok: false, error: 'SPA_NAVIGATE requires sender.tab' };
           }
           await withTabLock(sender.tab.id, async () => {
-            await chrome.storage.session.remove([eventsKey(sender.tab.id)]);
+            await chrome.storage.session.remove([eventsKey(sender.tab.id), degradedKey(sender.tab.id)]);
             if (msg.page && !msg.page.isSubframe) {
               await chrome.storage.session.set({
                 [pageKey(sender.tab.id)]: msg.page,
@@ -491,11 +499,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           });
           return { ok: true };
         }
+        case 'BRIDGE_DEGRADED': {
+          if (!sender.tab || sender.tab.id == null) {
+            return { ok: false, error: 'BRIDGE_DEGRADED requires sender.tab' };
+          }
+          await withTabLock(sender.tab.id, async () => {
+            await chrome.storage.session.set({ [degradedKey(sender.tab.id)]: true });
+            await updateBadge(sender.tab.id);
+          });
+          return { ok: true };
+        }
         case 'GET_EVENTS': {
           const tabId = await activeTabId();
           const events = await getEvents(tabId);
           const { score, counts } = scoreOf(events);
-          return { events, score, counts, tabId };
+          const degData = tabId != null ? await chrome.storage.session.get(degradedKey(tabId)) : {};
+          const degraded = Boolean(degData[degradedKey(tabId)]);
+          return { events, score, counts, tabId, degraded };
         }
         case 'CLEAR_EVENTS': {
           const tabId = await activeTabId();
