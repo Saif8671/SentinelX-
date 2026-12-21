@@ -19,7 +19,7 @@
       global.location.hostname === '127.0.0.1');
   const REAL_SITE_MIN_POINTS = isLocalHost ? 1 : 2;
 
-  const reportedElements = new WeakSet();
+  let reportedElements = new WeakSet();
   const reportedKeys = new Set();
   let observer = null;
   let debounceTimer = null;
@@ -556,10 +556,16 @@
     });
   }
 
+  function resetScannerState() {
+    reportedElements = new WeakSet();
+    reportedKeys.clear();
+  }
+
   SX.isHidden = isHidden;
   SX.scanPage = scanPage;
   SX.scanPageChunked = scanPageChunked;
   SX.startObserver = startObserver;
+  SX.resetScannerState = resetScannerState;
   SX.REAL_SITE_MIN_POINTS = REAL_SITE_MIN_POINTS;
 
   global.SentinelXHiddenText = {

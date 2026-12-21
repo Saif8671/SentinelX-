@@ -134,6 +134,9 @@
       if (nextUrl === lastSpaUrl) return;
       lastSpaUrl = nextUrl;
       PAGE.url = nextUrl;
+      if (typeof SX.resetScannerState === 'function') {
+        SX.resetScannerState();
+      }
       try {
         chrome.runtime.sendMessage({ type: 'SPA_NAVIGATE', page: PAGE }, () => {
           void chrome.runtime.lastError;
