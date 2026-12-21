@@ -104,7 +104,7 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 
 Edit `backend/.env` and set `SENTINELX_API_KEY` to any long random value for local testing; use the same value in the `X-API-Key` header. `/explain` returns HTTP 401 without it. Never commit `.env`.
 
-The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. By default, the upstream LLM settings use OpenAI chat completions with model `gpt-4o-mini`. To use Groq, set all three variables in `.env`: `LLM_API_KEY=YOUR_FAKE_GROQ_KEY`, `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`, and `LLM_MODEL=llama-3.1-8b-instant`. Without `LLM_API_KEY`, or if the LLM call fails, `/explain` returns the built-in category template.
+The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. By default, the upstream LLM settings use OpenAI chat completions with model `gpt-4o-mini`. To use Groq, set all three variables in `.env`: `LLM_API_KEY=YOUR_FAKE_GROQ_KEY`, `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`, and `LLM_MODEL=openai/gpt-oss-20b` (use any model your Groq account can access; this one worked on a free account). Without `LLM_API_KEY`, or if the LLM call fails, `/explain` returns the built-in category template.
 
 Example from PowerShell (replace `YOUR_FAKE_KEY` with the value you set in `.env`). The JSON is piped in because PowerShell strips the double quotes when JSON is passed with `-d`:
 
