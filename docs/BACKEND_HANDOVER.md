@@ -1,6 +1,6 @@
 # SentinelX /explain backend: handover note
 
-Last updated: Dec 20, 2026. Written from backend/main.py on main (commit cfd64e5). No keys are written here; the API key is shared privately.
+Last updated: Dec 21, 2026. Written from backend/main.py on main (commit 5a36855). No keys are written here; the API key is shared privately.
 
 ## Where it runs
 - Official backend (Saif): https://sentinelx-6yrm.onrender.com
@@ -36,8 +36,15 @@ If there is no LLM key, or the LLM call fails, is slow or is rejected, the serve
 | Status | When |
 |---|---|
 | 401 | missing, wrong or unconfigured API key |
-| 413 | request body too large (the byte limit is set in main.py) |
-| 422 | invalid body, for example a snippet over 500 characters. The answer contains only the location and message, never the snippet text |
+| 413 | the Content-Length header is over 16384 bytes (16 KB) |
+| 422 | invalid body, for example a snippet over 500 characters, or a snippet or category that is empty or only spaces. The answer contains only the location and message, never the snippet text |
+| 429 | more than 30 requests in 60 seconds from the same client IP (rate limit) |
+
+## Limits and CORS
+- Body size: requests with a Content-Length over 16 KB get 413. The check reads only the header.
+- Rate limit: 30 requests per 60 seconds per client IP, on /explain only (not /health). It is counted after the API key check, kept in memory, and reset when the server restarts.
+- CORS: browser calls are allowed only from chrome-extension origins (32 lowercase letters) and from localhost or 127.0.0.1 on any port. Methods: GET, POST, OPTIONS. The landing page calls the backend from its own server, so CORS does not apply to it.
+- Snippet and category are trimmed before use.
 
 ## Examples
 PowerShell on Windows (curl.exe, JSON piped in because PowerShell strips double quotes with -d):
@@ -70,5 +77,5 @@ Response shape (the words differ per call):
 extension/config.js currently has BACKEND_URL http://localhost:8000 and a development key. To use the official backend, BACKEND_URL must be set to the URL above and API_KEY to the real key. A key in config.js ships inside the extension, so anyone who unpacks it can read it. The extension waits 10 seconds for the answer; a sleeping free-plan service may take longer, and then the built-in text is shown.
 
 ## Not checked in this note
-- The exact 413 byte limit (not read from the code).
-- The 413 and CORS behaviour of Saif's latest version (tested only on my earlier deployment).
+- How Render shows the client IP to the app. If every request appears to come from the same proxy address, all users share one rate limit bucket of 30 requests per minute. This was not tested.
+- The 413, 429 and CORS behaviour on the live Render service (read from the code only, not tested on the deployment).
