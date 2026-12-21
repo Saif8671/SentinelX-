@@ -4,8 +4,13 @@
 
   const SX = (global.SentinelX = global.SentinelX || {});
 
-  const TRACKED_CODEPOINTS = new Set([0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
-  const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+  const TRACKED_CODEPOINTS = new Set([
+    0x00ad, 0x180e,
+    0x200b, 0x200c, 0x200d, 0x200e, 0x200f,
+    0x2028, 0x2029, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e,
+    0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0xfeff
+  ]);
+  const INVISIBLE_RE = /[\u00AD\u180E\u200B-\u200F\u2028-\u202F\u2060-\u2064\uFEFF\u{E0000}-\u{E007F}]/gu;
 
   function isTrackedInvisible(cp) {
     return TRACKED_CODEPOINTS.has(cp) || (cp >= 0xe0000 && cp <= 0xe007f);

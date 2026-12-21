@@ -420,7 +420,7 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
         }
       })();
     },
-    { urls: ['<all_urls>'], types: ['xmlhttprequest', 'websocket', 'ping', 'other'] }
+    { urls: ['<all_urls>'], types: ['xmlhttprequest', 'websocket', 'ping', 'other', 'image'] }
   );
 }
 

@@ -10,10 +10,29 @@
   const SOURCE = 'sentinelx-injected';
   const MAX_INSPECT_LEN = 102400; // 100 KB cap
   const SENSITIVE_KEY_RE = /pass(word)?|token|secret|card|cvv|ssn|auth|session/i;
+  let bridgePort = null;
+  const pendingSignals = [];
+
+  window.addEventListener('__sx_ready', () => {
+    try {
+      const ch = new MessageChannel();
+      bridgePort = ch.port1;
+      window.postMessage({ source: '__sx_port' }, '*', [ch.port2]);
+      while (pendingSignals.length > 0) {
+        bridgePort.postMessage({ source: SOURCE, payload: pendingSignals.shift() });
+      }
+    } catch {
+      // Ignore if MessageChannel unavailable
+    }
+  }, { once: true });
 
   function signal(payload) {
     try {
-      window.postMessage({ source: SOURCE, payload }, '*');
+      if (bridgePort) {
+        bridgePort.postMessage({ source: SOURCE, payload });
+      } else if (pendingSignals.length < 50) {
+        pendingSignals.push(payload);
+      }
     } catch {
       // Ignore postMessage errors in restricted frames
     }
@@ -298,5 +317,35 @@
     };
     WrappedES.prototype = OrigES.prototype;
     window.EventSource = preserveName(WrappedES, 'EventSource');
+  }
+
+  // 7) SPA navigation (MAIN world history.pushState & history.replaceState)
+  if (window === window.top && typeof history !== 'undefined') {
+    function emitSpaNavigate() {
+      try {
+        signal({
+          kind: 'spa_navigate',
+          url: window.location.origin + window.location.pathname + window.location.search
+        });
+      } catch {
+        // Ignore
+      }
+    }
+    if (typeof history.pushState === 'function') {
+      const origPush = history.pushState;
+      history.pushState = preserveName(function pushState() {
+        const ret = origPush.apply(this, arguments);
+        emitSpaNavigate();
+        return ret;
+      }, 'pushState');
+    }
+    if (typeof history.replaceState === 'function') {
+      const origReplace = history.replaceState;
+      history.replaceState = preserveName(function replaceState() {
+        const ret = origReplace.apply(this, arguments);
+        emitSpaNavigate();
+        return ret;
+      }, 'replaceState');
+    }
   }
 })();

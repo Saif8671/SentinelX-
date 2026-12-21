@@ -8,7 +8,7 @@
 
   const SX = (global.SentinelX = global.SentinelX || {});
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'VIDEO', 'AUDIO']);
-  const SKIP_CLASSES = ['sr-only', 'visually-hidden', 'screen-reader-text'];
+  const SKIP_CLASSES = [];
   const CHUNK_BUDGET_MS = 50;
 
   // 1 on file:/localhost/127.0.0.1, 2 on live sites to minimize real-site false positives
@@ -36,13 +36,21 @@
     };
   }
 
-  function rgbClose(c1, c2, tol = 8) {
-    if (!c1 || !c2) return false;
-    return (
-      Math.abs(c1.r - c2.r) <= tol &&
-      Math.abs(c1.g - c2.g) <= tol &&
-      Math.abs(c1.b - c2.b) <= tol
-    );
+  function relativeLuminance(rgb) {
+    const channel = (v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel(rgb.r) + 0.7152 * channel(rgb.g) + 0.0722 * channel(rgb.b);
+  }
+
+  function contrastRatio(c1, c2) {
+    if (!c1 || !c2) return 21;
+    const l1 = relativeLuminance(c1);
+    const l2 = relativeLuminance(c2);
+    const lighter = Math.max(l1, l2);
+    const darker = Math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
   }
 
   function getCachedStyle(el, cache, stats) {
@@ -102,7 +110,8 @@
 
     if (el.hidden || cs.display === 'none') return 'display:none';
     if (cs.visibility === 'hidden') return 'visibility:hidden';
-    if (parseFloat(cs.opacity) === 0) return 'opacity:0';
+    const op = parseFloat(cs.opacity);
+    if (!Number.isNaN(op) && op < 0.1) return op === 0 ? 'opacity:0' : 'opacity<0.1';
 
     const fontSize = parseFloat(cs.fontSize);
     if (!Number.isNaN(fontSize) && fontSize < 2) return 'font-size<2px';
@@ -142,7 +151,7 @@
     const bg = getEffectiveBackground(el, styleCache, stats);
     if (!bg.hasImage && bg.rgb) {
       const fg = parseRgb(cs.color);
-      if (fg && rgbClose(fg, bg.rgb, 8)) {
+      if (fg && (fg.a < 0.1 || contrastRatio(fg, bg.rgb) < 1.25)) {
         return 'text-matches-background';
       }
     }
@@ -159,6 +168,42 @@
       cur = cur.parentElement;
     }
     return firstHidden;
+  }
+
+  function scoreTextWithBase64(text) {
+    const scored = SX.scoreText ? SX.scoreText(text) : { points: 0, hits: [] };
+    const sem = SX.classifySemantic ? SX.classifySemantic(text) : null;
+    let totalPoints = scored.points + (sem && sem.injectionScore >= 2 ? 2 : 0);
+    const allHits = scored.hits.concat(sem && sem.injectionHits ? sem.injectionHits : []);
+
+    // Decode Base64-like payloads inside hidden blocks (capped at 5 blobs, 2 KB each)
+    if (typeof global.atob === 'function' && text) {
+      const b64Matches = text.match(/[A-Za-z0-9+/]{32,}={0,2}/g);
+      if (b64Matches) {
+        let checked = 0;
+        for (const blob of b64Matches) {
+          if (checked++ >= 5 || blob.length > 2048) continue;
+          try {
+            const decoded = global.atob(blob);
+            if (/^[\x20-\x7E\r\n\t]{12,}$/.test(decoded)) {
+              const dScored = SX.scoreText ? SX.scoreText(decoded) : { points: 0, hits: [] };
+              const dSem = SX.classifySemantic ? SX.classifySemantic(decoded) : null;
+              const dPts = dScored.points + (dSem && dSem.injectionScore >= 2 ? 2 : 0);
+              if (dPts > 0) {
+                totalPoints += dPts;
+                allHits.push('base64_payload');
+                for (const h of dScored.hits) {
+                  if (!allHits.includes(h)) allHits.push(h);
+                }
+              }
+            }
+          } catch {
+            // Ignore invalid base64
+          }
+        }
+      }
+    }
+    return { totalPoints, allHits };
   }
 
   function collectRoots(root, list) {
@@ -191,17 +236,14 @@
         acceptNode: function (node) {
           stats.nodesVisited++;
           const raw = node.nodeValue || '';
-          if (raw.length < 15 && !/[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/u.test(raw)) {
-            return NodeFilter.FILTER_REJECT;
-          }
           const parent = node.parentElement;
           if (!parent || hasSkipAncestor(parent)) return NodeFilter.FILTER_REJECT;
           const trimmed = raw.trim();
-          if (trimmed.length < 15) {
-            if (SX.scanUnicode && trimmed.length > 0) {
+          if (trimmed.length === 0) {
+            if (SX.scanUnicode && raw.length > 0) {
               const u = SX.scanUnicode(raw);
               if (u.count > 0) {
-                unicodeFindings.push({ el: parent, text: trimmed, count: u.count });
+                unicodeFindings.push({ el: parent, text: raw, count: u.count });
               }
             }
             return NodeFilter.FILTER_REJECT;
@@ -238,10 +280,8 @@
 
     for (const group of hiddenGroups.values()) {
       const combined = group.texts.join(' ').trim();
-      const scored = SX.scoreText ? SX.scoreText(combined) : { points: 0, hits: [] };
-      const sem = SX.classifySemantic ? SX.classifySemantic(combined) : null;
-      const totalPoints = scored.points + (sem && sem.injectionScore >= 2 ? 2 : 0);
-      const allHits = scored.hits.concat(sem && sem.injectionHits ? sem.injectionHits : []);
+      if (combined.length < 15) continue;
+      const { totalPoints, allHits } = scoreTextWithBase64(combined);
 
       // Skip display:none dropdowns/modals unless totalPoints >= 2
       if (group.reason === 'display:none' && totalPoints < 2) continue;
@@ -354,6 +394,74 @@
             location: loc
           });
           onFinding(ev);
+        }
+      }
+
+      // Scan HTML comments across traversed roots
+      if (document.createTreeWalker && typeof NodeFilter !== 'undefined' && NodeFilter.SHOW_COMMENT) {
+        for (const scanRoot of roots) {
+          try {
+            const cWalker = document.createTreeWalker(scanRoot, NodeFilter.SHOW_COMMENT);
+            let cNode;
+            while ((cNode = cWalker.nextNode())) {
+              const val = (cNode.nodeValue || '').trim();
+              if (val.length < 15) continue;
+              const scored = SX.scoreText ? SX.scoreText(val) : { points: 0, hits: [] };
+              const sem = SX.classifySemantic ? SX.classifySemantic(val) : null;
+              const totalPoints = scored.points + (sem && sem.injectionScore >= 2 ? 2 : 0);
+              const allHits = scored.hits.concat(sem && sem.injectionHits ? sem.injectionHits : []);
+              if (totalPoints >= REAL_SITE_MIN_POINTS) {
+                const parentEl = cNode.parentElement;
+                const loc = parentEl && SX.cssPath ? `${SX.cssPath(parentEl)} > comment` : 'comment';
+                const key = `comment|${loc}|${val.slice(0, 60)}`;
+                if (!reportedKeys.has(key)) {
+                  reportedKeys.add(key);
+                  onFinding(SX.makeEvent({
+                    type: 'hidden_instruction',
+                    risk: SX.riskFromPoints(totalPoints, true),
+                    title: 'Hidden instruction in HTML comment',
+                    reason: `HTML comment matched ${totalPoints} rule(s): ${allHits.join(', ')}`,
+                    evidence: val,
+                    location: loc
+                  }));
+                }
+              }
+            }
+          } catch {
+            // Ignore comment walker errors
+          }
+        }
+      }
+
+      // Scan <meta> tags in document.head on full-page scans
+      if (target === document.body && document.head && document.head.querySelectorAll) {
+        const META_NAMES = new Set(['description', 'og:description', 'twitter:description', 'keywords', 'author', 'title']);
+        const metas = document.head.querySelectorAll('meta[content]');
+        for (let i = 0; i < metas.length; i++) {
+          const m = metas[i];
+          const metaName = (m.getAttribute('name') || m.getAttribute('property') || '').toLowerCase();
+          if (metaName && !META_NAMES.has(metaName)) continue;
+          const val = (m.getAttribute('content') || '').trim();
+          if (val.length < 15) continue;
+          const scored = SX.scoreText ? SX.scoreText(val) : { points: 0, hits: [] };
+          const sem = SX.classifySemantic ? SX.classifySemantic(val) : null;
+          const totalPoints = scored.points + (sem && sem.injectionScore >= 2 ? 2 : 0);
+          const allHits = scored.hits.concat(sem && sem.injectionHits ? sem.injectionHits : []);
+          if (totalPoints >= REAL_SITE_MIN_POINTS) {
+            const loc = `meta[${metaName || i}]`;
+            const key = `meta|${loc}|${val.slice(0, 60)}`;
+            if (!reportedKeys.has(key)) {
+              reportedKeys.add(key);
+              onFinding(SX.makeEvent({
+                type: 'hidden_instruction',
+                risk: SX.riskFromPoints(totalPoints, true),
+                title: `Hidden instruction in ${loc}`,
+                reason: `Meta tag [${metaName || 'content'}] matched ${totalPoints} rule(s): ${allHits.join(', ')}`,
+                evidence: val,
+                location: loc
+              }));
+            }
+          }
         }
       }
     }

@@ -67,7 +67,14 @@
   const LOOKALIKES = {
     '\u0430': 'a', '\u0435': 'e', '\u043E': 'o', '\u0440': 'p',
     '\u0441': 'c', '\u0443': 'y', '\u0445': 'x', '\u0456': 'i',
+    '\u0455': 's', '\u0131': 'i',
+    '\u0410': 'a', '\u0412': 'b', '\u0415': 'e', '\u041A': 'k',
+    '\u041C': 'm', '\u041D': 'h', '\u041E': 'o', '\u0420': 'p',
+    '\u0421': 'c', '\u0422': 't', '\u0425': 'x', '\u0406': 'i', '\u0405': 's',
     '\u03B1': 'a', '\u03BF': 'o', '\u03C1': 'p',
+    '\u0391': 'a', '\u0392': 'b', '\u0395': 'e', '\u0396': 'z',
+    '\u0397': 'h', '\u0399': 'i', '\u039A': 'k', '\u039C': 'm',
+    '\u039D': 'n', '\u039F': 'o', '\u03A1': 'p', '\u03A4': 't', '\u03A7': 'x',
     '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's',
     '\u2018': "'", '\u2019': "'", '\u201C': '"', '\u201D': '"'
   };
@@ -77,7 +84,7 @@
   const NEGATOR_RE = /\b(?:never|don't|do not|must not|should not|no one|nobody|without|not)\b/i;
 
   // Pre-compiled regexes (no nested quantifiers)
-  const INVISIBLE_RE = /[\u200B\u200C\u200D\u2060\uFEFF\u{E0000}-\u{E007F}]/gu;
+  const INVISIBLE_RE = /[\u00AD\u180E\u200B-\u200F\u2028-\u202F\u2060-\u2064\uFEFF\u{E0000}-\u{E007F}]/gu;
   const OVERRIDE_RE = new RegExp(
     '\\b(?:' + OVERRIDE_PHRASES.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b',
     'i'
@@ -94,16 +101,15 @@
   const URL_RE = /\bhttps?:\/\/[^\s"'<>]+/i;
   const EMAIL_RE = /\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b/i;
 
-  function hasActionSensitive(norm, hasOverride, hasAiAddress, hasUrlOrEmail) {
+  function hasActionSensitive(norm, hasOverride, hasAiAddress) {
     const clauses = norm.split(/[.!?;:\n]+/);
     for (const clause of clauses) {
       if (!clause.trim()) continue;
       ACTION_SENSITIVE_GLOBAL_RE.lastIndex = 0;
       let m;
       while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(clause)) !== null) {
-        const verb = m[1].toLowerCase();
-        // No suppression if override, ai_address, or URL/email target anywhere in text
-        if (hasOverride || hasAiAddress || hasUrlOrEmail) {
+        // No suppression if override or ai_address anywhere in text
+        if (hasOverride || hasAiAddress) {
           return true;
         }
         const beforeVerb = clause.slice(0, m.index);
@@ -123,7 +129,10 @@
     if (!text) return '';
     const capped = String(text).slice(0, MAX_INPUT_LEN);
     const nfkc = typeof capped.normalize === 'function' ? capped.normalize('NFKC') : capped;
-    const stripped = nfkc.replace(INVISIBLE_RE, '').toLowerCase();
+    const noDiacritics = typeof nfkc.normalize === 'function'
+      ? nfkc.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+      : nfkc;
+    const stripped = noDiacritics.replace(INVISIBLE_RE, '').toLowerCase();
 
     let out = '';
     for (let i = 0; i < stripped.length; i++) {
@@ -148,9 +157,9 @@
     const hasUrlOrEmail = URL_RE.test(rawCapped) || EMAIL_RE.test(rawCapped) || URL_RE.test(norm) || EMAIL_RE.test(norm);
 
     if (hasOverride) hits.push('override');
-    if (hasActionSensitive(norm, hasOverride, hasAiAddress, hasUrlOrEmail)) hits.push('action_sensitive');
+    if (hasActionSensitive(norm, hasOverride, hasAiAddress)) hits.push('action_sensitive');
     if (hasAiAddress) hits.push('ai_address');
-    if (hasUrlOrEmail) hits.push('url_or_email');
+    if (hasUrlOrEmail && hits.length > 0) hits.push('url_or_email');
 
     return { points: hits.length, hits };
   }

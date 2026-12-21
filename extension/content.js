@@ -18,7 +18,7 @@
 
   const SX = (global.SentinelX = global.SentinelX || {});
   const BRIDGE_SOURCE = 'sentinelx-injected';
-  const ALLOWED_SIGNAL_KINDS = new Set(['request', 'form_submit']);
+  const ALLOWED_SIGNAL_KINDS = new Set(['request', 'form_submit', 'spa_navigate']);
   const MAX_SIGNALS_PER_SEC = 50;
   const MAX_COMPARE_BYTES = 200 * 1024;
   const COMPARE_TIME_BUDGET_MS = 150;
@@ -48,6 +48,10 @@
       if (typeof SX.handleRequestSignal === 'function') {
         SX.handleRequestSignal(payload);
       }
+    } else if (payload.kind === 'spa_navigate') {
+      if (typeof SX.onSpaRouteChange === 'function') {
+        SX.onSpaRouteChange(payload.url);
+      }
     }
   };
 
@@ -57,10 +61,8 @@
   if (typeof SX.initPasteGuard === 'function') SX.initPasteGuard(sendEvent);
   if (typeof SX.initAgentGuard === 'function') SX.initAgentGuard(sendEvent);
 
-  // 2) Page-world bridge relay (demo-grade and spoofable by MAIN-world scripts)
-  window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.source !== BRIDGE_SOURCE) return;
-    const payload = e.data.payload;
+  // 2) Authenticated MessageChannel bridge from MAIN-world injected.js (immune to window.postMessage spoofing)
+  function handleBridgePayload(payload) {
     if (!payload || typeof payload !== 'object') return;
     if (!ALLOWED_SIGNAL_KINDS.has(payload.kind)) return;
 
@@ -75,7 +77,20 @@
     if (++signalCount > MAX_SIGNALS_PER_SEC) return;
 
     SX.handleSignal(payload);
-  });
+  }
+
+  function onPortInit(e) {
+    if (e.source !== window || !e.data || e.data.source !== '__sx_port') return;
+    const port = e.ports && e.ports[0];
+    if (!port) return;
+    window.removeEventListener('message', onPortInit);
+    port.onmessage = (msgEvt) => {
+      if (!msgEvt || !msgEvt.data || msgEvt.data.source !== BRIDGE_SOURCE) return;
+      handleBridgePayload(msgEvt.data.payload);
+    };
+  }
+  window.addEventListener('message', onPortInit);
+  window.dispatchEvent(new CustomEvent('__sx_ready'));
 
   // 3) Lifecycle: nothing runs before DOMContentLoaded; scan on DOMContentLoaded + load + observer
   function onFinding(event) {
@@ -111,11 +126,11 @@
   }
   window.addEventListener('load', runScan, { once: true });
 
-  // SPA navigation reset (top frame only): clear stale route events on pushState/replaceState/popstate
-  if (window === window.top && typeof history !== 'undefined') {
+  // SPA navigation reset (top frame only): triggered by MAIN-world pushState/replaceState bridge or popstate
+  if (window === window.top) {
     let lastSpaUrl = location.origin + location.pathname + location.search;
-    function onSpaRouteChange() {
-      const nextUrl = location.origin + location.pathname + location.search;
+    function onSpaRouteChange(explicitUrl) {
+      const nextUrl = explicitUrl || (location.origin + location.pathname + location.search);
       if (nextUrl === lastSpaUrl) return;
       lastSpaUrl = nextUrl;
       PAGE.url = nextUrl;
@@ -128,24 +143,8 @@
       }
       setTimeout(runScan, 150);
     }
-
-    const origPushState = history.pushState;
-    const origReplaceState = history.replaceState;
-    if (typeof origPushState === 'function') {
-      history.pushState = function pushState() {
-        const ret = origPushState.apply(this, arguments);
-        onSpaRouteChange();
-        return ret;
-      };
-    }
-    if (typeof origReplaceState === 'function') {
-      history.replaceState = function replaceState() {
-        const ret = origReplaceState.apply(this, arguments);
-        onSpaRouteChange();
-        return ret;
-      };
-    }
-    window.addEventListener('popstate', onSpaRouteChange);
+    SX.onSpaRouteChange = onSpaRouteChange;
+    window.addEventListener('popstate', () => onSpaRouteChange());
   }
 
   // 4) Top-frame Compare & Safe Copy helpers (open Shadow DOM supported)
