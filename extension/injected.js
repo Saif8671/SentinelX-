@@ -9,7 +9,7 @@
 
   const SOURCE = 'sentinelx-injected';
   const MAX_INSPECT_LEN = 102400; // 100 KB cap
-  const SENSITIVE_KEY_RE = /pass(word)?|token|secret|card|cvv|ssn|auth|session/i;
+  const SENSITIVE_KEY_RE = /^(?:(?:user_?)?pass(?:word|wd)?|secret|cvv|cvc|ssn|credit_?card|card_?num(?:ber)?|api_?key|access_?token|auth_?token|authtoken|refresh_?token|id_?token|bearer_?token|authorization|token|session(?:_?id)?|sid|csrf(?:_?token)?|cookie)$/i;
   let bridgePort = null;
   const pendingSignals = [];
 
@@ -47,97 +47,186 @@
     return fn;
   }
 
-  function getCookieTokens() {
+  function getPageSecrets() {
+    const cookies = [];
+    const passwords = [];
     try {
       const raw = typeof document.cookie === 'string' ? document.cookie : '';
-      if (!raw) return [];
-      const tokens = [];
-      const sessionCookieName = /sess|sid|token|auth|jwt|csrf|login|secret|pass/i;
-      const hostname = location.hostname;
-      const pairs = raw.split(';');
-      for (let i = 0; i < pairs.length; i++) {
-        const eq = pairs[i].indexOf('=');
-        const name = (eq !== -1 ? pairs[i].slice(0, eq) : pairs[i]).trim();
-        const val = (eq !== -1 ? pairs[i].slice(eq + 1) : pairs[i]).trim();
-        if (sessionCookieName.test(name) && val.length >= 8 && !hostname.includes(val.replace(/^\./, ''))) tokens.push(val);
+      if (raw) {
+        const sessionCookieName = /sess|sid|token|auth|jwt|csrf|login|secret|pass/i;
+        const hostname = location.hostname;
+        const pairs = raw.split(';');
+        for (let i = 0; i < pairs.length; i++) {
+          const eq = pairs[i].indexOf('=');
+          const name = (eq !== -1 ? pairs[i].slice(0, eq) : pairs[i]).trim();
+          const val = (eq !== -1 ? pairs[i].slice(eq + 1) : pairs[i]).trim();
+          if (sessionCookieName.test(name) && val.length >= 6 && !hostname.includes(val.replace(/^\./, ''))) {
+            cookies.push({ name, val });
+          }
+        }
       }
-      return tokens;
     } catch {
-      return [];
+      // Ignore cookie read errors
+    }
+    try {
+      if (typeof document !== 'undefined' && document.querySelectorAll) {
+        const inputs = document.querySelectorAll('input[type="password"]');
+        for (let i = 0; i < inputs.length; i++) {
+          const v = inputs[i] && typeof inputs[i].value === 'string' ? inputs[i].value : '';
+          if (v.length >= 4) passwords.push(v);
+        }
+      }
+    } catch {
+      // Ignore DOM read errors
+    }
+    return { cookies, passwords };
+  }
+
+  function valueMatchesSecret(val, secrets) {
+    if (typeof val !== 'string' || !val) return null;
+    for (let i = 0; i < secrets.cookies.length; i++) {
+      if (val.includes(secrets.cookies[i].val)) return `cookie:${secrets.cookies[i].name}`;
+    }
+    for (let i = 0; i < secrets.passwords.length; i++) {
+      if (val.includes(secrets.passwords[i])) return 'password_input';
+    }
+    return null;
+  }
+
+  function inspectObjectKeys(obj, keyInds, corrInds, secrets, depth, state) {
+    if (!obj || typeof obj !== 'object' || depth > 4 || state.keys > 200) return;
+    if (Array.isArray(obj)) {
+      for (let i = 0; i < obj.length && i < 25; i++) {
+        inspectObjectKeys(obj[i], keyInds, corrInds, secrets, depth + 1, state);
+      }
+      return;
+    }
+    for (const key of Object.keys(obj)) {
+      if (++state.keys > 200) break;
+      const isSensKey = SENSITIVE_KEY_RE.test(key);
+      if (isSensKey) keyInds.add(`key:${key.slice(0, 40)}`);
+      const val = obj[key];
+      if (typeof val === 'string') {
+        const secHit = valueMatchesSecret(val, secrets);
+        if (isSensKey && secHit) {
+          corrInds.add(`key:${key.slice(0, 40)}+${secHit}`);
+        }
+      } else if (val && typeof val === 'object') {
+        inspectObjectKeys(val, keyInds, corrInds, secrets, depth + 1, state);
+      }
     }
   }
 
-  function textMatchesSensitive(text, cookieTokens) {
-    if (!text) return false;
-    const capped = text.length > MAX_INSPECT_LEN ? text.slice(0, MAX_INSPECT_LEN) : text;
-    for (let i = 0; i < cookieTokens.length; i++) {
-      if (capped.includes(cookieTokens[i])) return true;
-    }
-    return SENSITIVE_KEY_RE.test(capped);
-  }
-
-  function urlMatchesSensitive(rawUrl, cookieTokens) {
+  function urlMatchesSensitive(rawUrl, secrets, keyInds, corrInds) {
     try {
       const u = new URL(String(rawUrl || ''), window.location.href);
-      const query = (u.search || '').slice(0, MAX_INSPECT_LEN);
-      for (let i = 0; i < cookieTokens.length; i++) {
-        if (query.includes(cookieTokens[i])) return true;
+      for (const [key, val] of u.searchParams.entries()) {
+        const isSensKey = SENSITIVE_KEY_RE.test(key);
+        if (isSensKey) {
+          keyInds.add(`query:${key.slice(0, 40)}`);
+          const secHit = valueMatchesSecret(val, secrets);
+          if (secHit) corrInds.add(`query:${key.slice(0, 40)}+${secHit}`);
+        }
       }
-      for (const key of u.searchParams.keys()) {
-        if (SENSITIVE_KEY_RE.test(key)) return true;
-      }
-      return false;
     } catch {
-      return false;
+      // Ignore malformed URL
+    }
+  }
+
+  function inspectHeaders(headers, secrets, keyInds, corrInds) {
+    if (!headers) return;
+    try {
+      const entries = typeof Headers !== 'undefined' && headers instanceof Headers
+        ? Array.from(headers.entries())
+        : Array.isArray(headers)
+          ? headers
+          : typeof headers === 'object'
+            ? Object.entries(headers)
+            : [];
+      for (const [k, v] of entries) {
+        const key = String(k || '');
+        if (SENSITIVE_KEY_RE.test(key)) {
+          keyInds.add(`header:${key.slice(0, 40)}`);
+          const secHit = valueMatchesSecret(String(v || ''), secrets);
+          if (secHit) corrInds.add(`header:${key.slice(0, 40)}+${secHit}`);
+        }
+      }
+    } catch {
+      // Ignore header inspection errors
     }
   }
 
   /**
-   * Returns boolean only. Never logs, stores, or posts body contents.
+   * Returns { sensitive, keyOnly, indicators } with key names only (values redacted).
+   * HIGH (`sensitive: true`) requires corroboration: a sensitive key name AND an outgoing value
+   * matching a page secret (password input value or session/auth cookie value).
    */
-  function looksSensitive(body, rawUrl) {
+  function looksSensitive(body, rawUrl, headers) {
+    const keyInds = new Set();
+    const corrInds = new Set();
     try {
-      const cookieTokens = getCookieTokens();
-      if (rawUrl && urlMatchesSensitive(rawUrl, cookieTokens)) {
-        return true;
-      }
-      if (!body) return false;
-      if (
-        (typeof Blob !== 'undefined' && body instanceof Blob) ||
-        (typeof ArrayBuffer !== 'undefined' && body instanceof ArrayBuffer) ||
-        (typeof ArrayBuffer !== 'undefined' && ArrayBuffer.isView && ArrayBuffer.isView(body))
-      ) {
-        // Binary payloads (Blob/ArrayBuffer) cannot be safely regex-scanned synchronously without copying;
-        // flag non-empty binary exfil if paired with sensitive URL or large binary upload (>4KB)
-        const size = typeof body.size === 'number' ? body.size : (body.byteLength || 0);
-        return size > 4096;
-      }
+      const secrets = getPageSecrets();
+      if (rawUrl) urlMatchesSensitive(rawUrl, secrets, keyInds, corrInds);
+      if (headers) inspectHeaders(headers, secrets, keyInds, corrInds);
 
-      if (typeof FormData !== 'undefined' && body instanceof FormData) {
-        for (const [key, val] of body.entries()) {
-          if (SENSITIVE_KEY_RE.test(String(key))) return true;
-          if (typeof val === 'string' && cookieTokens.length) {
-            for (let i = 0; i < cookieTokens.length; i++) {
-              if (val.includes(cookieTokens[i])) return true;
+      if (body) {
+        if (typeof FormData !== 'undefined' && body instanceof FormData) {
+          for (const [key, val] of body.entries()) {
+            const k = String(key);
+            const isSensKey = SENSITIVE_KEY_RE.test(k);
+            if (isSensKey) keyInds.add(`form:${k.slice(0, 40)}`);
+            if (typeof val === 'string') {
+              const secHit = valueMatchesSecret(val, secrets);
+              if (isSensKey && secHit) corrInds.add(`form:${k.slice(0, 40)}+${secHit}`);
             }
           }
+        } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+          for (const [key, val] of body.entries()) {
+            const isSensKey = SENSITIVE_KEY_RE.test(key);
+            if (isSensKey) {
+              keyInds.add(`param:${key.slice(0, 40)}`);
+              const secHit = valueMatchesSecret(val, secrets);
+              if (secHit) corrInds.add(`param:${key.slice(0, 40)}+${secHit}`);
+            }
+          }
+        } else if (typeof body === 'string') {
+          const capped = body.slice(0, MAX_INSPECT_LEN);
+          const trimmed = capped.trim();
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+              inspectObjectKeys(JSON.parse(trimmed), keyInds, corrInds, secrets, 0, { keys: 0 });
+            } catch {
+              // Not valid JSON
+            }
+          } else if (trimmed.includes('=')) {
+            try {
+              const params = new URLSearchParams(trimmed);
+              for (const [key, val] of params.entries()) {
+                const isSensKey = SENSITIVE_KEY_RE.test(key) || /sess|sid|token|auth|jwt|csrf|login|secret|pass/i.test(key);
+                if (isSensKey) {
+                  keyInds.add(`param:${key.slice(0, 40)}`);
+                  const secHit = valueMatchesSecret(val, secrets);
+                  if (secHit) corrInds.add(`param:${key.slice(0, 40)}+${secHit}`);
+                }
+              }
+            } catch {
+              // Ignore
+            }
+          }
+        } else if (typeof body === 'object' && !(typeof Blob !== 'undefined' && body instanceof Blob) && !(typeof ArrayBuffer !== 'undefined' && (body instanceof ArrayBuffer || (ArrayBuffer.isView && ArrayBuffer.isView(body))))) {
+          inspectObjectKeys(body, keyInds, corrInds, secrets, 0, { keys: 0 });
         }
-        return false;
       }
-
-      let text = '';
-      if (typeof body === 'string') {
-        text = body;
-      } else if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
-        text = body.toString();
-      } else if (typeof body === 'object') {
-        text = JSON.stringify(body);
-      }
-
-      return textMatchesSensitive(text, cookieTokens);
     } catch {
-      return false;
+      // Fail safe
     }
+    const corrList = Array.from(corrInds).slice(0, 8);
+    const keyList = Array.from(keyInds).slice(0, 8);
+    return {
+      sensitive: corrList.length > 0,
+      keyOnly: corrList.length === 0 && keyList.length > 0,
+      indicators: corrList.length > 0 ? corrList : keyList
+    };
   }
 
   function toAbsUrl(raw) {
@@ -158,13 +247,15 @@
         const method = ((init && init.method) || (isReq && input.method) || 'GET').toUpperCase();
         // Do not clone or consume Request body; inspect init.body and URL query string
         const absUrl = toAbsUrl(rawUrl);
-        const sensitive = looksSensitive(init && init.body, absUrl);
+        const sens = looksSensitive(init && init.body, absUrl, (init && init.headers) || (isReq && input.headers));
         signal({
           kind: 'request',
           api: 'fetch',
           url: absUrl,
           method,
-          sensitive
+          sensitive: sens.sensitive,
+          keyOnly: sens.keyOnly,
+          indicators: sens.indicators
         });
       } catch {
         // Never break page fetch
@@ -195,12 +286,15 @@
     XMLHttpRequest.prototype.send = preserveName(function send(body) {
       try {
         const meta = xhrMeta.get(this) || { method: 'GET', url: window.location.href };
+        const sens = looksSensitive(body, meta.url);
         signal({
           kind: 'request',
           api: 'xhr',
           url: meta.url,
           method: meta.method,
-          sensitive: looksSensitive(body, meta.url)
+          sensitive: sens.sensitive,
+          keyOnly: sens.keyOnly,
+          indicators: sens.indicators
         });
       } catch {
         // Ignore
@@ -215,12 +309,15 @@
     navigator.sendBeacon = preserveName(function sendBeacon(url, data) {
       try {
         const absUrl = toAbsUrl(url);
+        const sens = looksSensitive(data, absUrl);
         signal({
           kind: 'request',
           api: 'beacon',
           url: absUrl,
           method: 'POST',
-          sensitive: looksSensitive(data, absUrl)
+          sensitive: sens.sensitive,
+          keyOnly: sens.keyOnly,
+          indicators: sens.indicators
         });
       } catch {
         // Ignore
@@ -277,12 +374,14 @@
     const WrappedWS = function WebSocket(url, protocols) {
       try {
         const absUrl = toAbsUrl(url);
+        const sens = looksSensitive(null, absUrl);
         signal({
           kind: 'request',
           api: 'websocket',
           url: absUrl,
           method: 'GET',
-          sensitive: looksSensitive(null, absUrl)
+          sensitive: sens.sensitive,
+          indicators: sens.indicators
         });
       } catch {
         // Ignore
@@ -303,12 +402,14 @@
     const WrappedES = function EventSource(url, init) {
       try {
         const absUrl = toAbsUrl(url);
+        const sens = looksSensitive(null, absUrl);
         signal({
           kind: 'request',
           api: 'eventsource',
           url: absUrl,
           method: 'GET',
-          sensitive: looksSensitive(null, absUrl)
+          sensitive: sens.sensitive,
+          indicators: sens.indicators
         });
       } catch {
         // Ignore
@@ -346,6 +447,37 @@
         emitSpaNavigate();
         return ret;
       }, 'replaceState');
+    }
+  }
+  // 8) HTMLImageElement.prototype.src (corroborated image exfil detection)
+  if (typeof HTMLImageElement !== 'undefined') {
+    const imgDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    if (imgDesc && typeof imgDesc.set === 'function') {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', {
+        configurable: true,
+        enumerable: imgDesc.enumerable,
+        get: imgDesc.get,
+        set: function src(val) {
+          try {
+            const absUrl = toAbsUrl(val);
+            const sens = looksSensitive(null, absUrl);
+            if (sens.sensitive || sens.keyOnly) {
+              signal({
+                kind: 'request',
+                api: 'image',
+                url: absUrl,
+                method: 'GET',
+                sensitive: sens.sensitive,
+                keyOnly: sens.keyOnly,
+                indicators: sens.indicators
+              });
+            }
+          } catch {
+            // Never break image loading
+          }
+          return imgDesc.set.call(this, val);
+        }
+      });
     }
   }
 })();

@@ -1,5 +1,5 @@
 // SentinelX MV3 Background Service Worker
-importScripts('config.js', 'rules/templates.js');
+importScripts('config.js', 'rules/templates.js', 'rules/risk.js');
 
 const MAX_EVENTS_PER_TAB = 200;
 const EXPLAIN_TIMEOUT_MS = 10000;
@@ -341,7 +341,7 @@ async function relayToActiveTab(message) {
 }
 
 // --- P0: Unspoofable Service-Worker Network Enforcement (webRequest + declarativeNetRequest) ---
-const SENSITIVE_QUERY_RE = /(?:^|[?&])(pass(?:word)?|token|secret|api_?key|auth|session|cookie)=/i;
+const SENSITIVE_QUERY_RE = /(?:^|[?&])(pass(?:word|wd)?|token|secret|api_?key|auth_?token|access_?token|session(?:_?id)?|cookie|cvv|ssn)=/i;
 const SENSITIVE_QUERY_PARAMS = ['password', 'pass', 'token', 'secret', 'api_key', 'apikey', 'auth', 'session', 'cookie'];
 
 async function syncDnrRules(settings) {
@@ -407,7 +407,8 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
           const tabOrigin = tab && tab.url ? new URL(tab.url).hostname.toLowerCase() : '';
           const destUrl = new URL(details.url);
           const destHost = destUrl.hostname.toLowerCase();
-          if (tabOrigin && destHost === tabOrigin) return;
+          const regFn = self.SentinelX && self.SentinelX.registrableDomain;
+          if (tabOrigin && (destHost === tabOrigin || (regFn && regFn(destHost) === regFn(tabOrigin)))) return;
 
           const settings = await getSettings();
           if (settings.allowlist.some((d) => destHost === d || destHost.endsWith(`.${d}`))) return;
@@ -415,8 +416,8 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
           const event = {
             id: `wr-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
             type: 'suspicious_request',
-            risk: hasSensitiveQuery ? 'high' : 'medium',
-            title: hasSensitiveQuery ? 'Sensitive query parameter in outbound request' : 'Cross-origin WebSocket connection',
+            risk: 'low',
+            title: hasSensitiveQuery ? 'Uncorroborated sensitive query parameter' : 'Cross-origin WebSocket connection',
             reason: `Service-worker webRequest observed ${details.type} to ${destUrl.host}`,
             evidence: `${details.method || 'GET'} ${destUrl.origin}`.slice(0, 200),
             location: stripHash(tab && tab.url ? tab.url : details.url),

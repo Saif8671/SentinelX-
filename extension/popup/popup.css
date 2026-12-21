@@ -111,6 +111,7 @@ html, body {
 .score-ring.safe { border-color: var(--safe); }
 .score-ring.warn { border-color: var(--medium); }
 .score-ring.danger { border-color: var(--high); }
+.score-ring.unknown { border-color: var(--muted); color: var(--muted); }
 
 .tabs {
   display: grid;

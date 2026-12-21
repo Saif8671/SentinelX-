@@ -27,10 +27,17 @@
     });
   }
 
-  function updateScoreRing(score) {
+  function updateScoreRing(score, degraded) {
+    scoreRing.classList.remove('safe', 'warn', 'danger', 'unknown');
+    if (degraded && (typeof score !== 'number' || score === 100)) {
+      scoreValue.textContent = '?';
+      scoreRing.classList.add('unknown');
+      scoreRing.title = 'Unknown (degraded monitoring)';
+      return;
+    }
     const val = typeof score === 'number' ? score : 100;
     scoreValue.textContent = String(val);
-    scoreRing.classList.remove('safe', 'warn', 'danger');
+    scoreRing.title = '';
     if (val >= 80) scoreRing.classList.add('safe');
     else if (val >= 50) scoreRing.classList.add('warn');
     else scoreRing.classList.add('danger');
@@ -51,7 +58,7 @@
     if (degBanner) {
       degBanner.style.display = res.degraded ? 'block' : 'none';
     }
-    updateScoreRing(res.score);
+    updateScoreRing(res.score, Boolean(res.degraded));
     window.SentinelXTimeline.renderTimeline(panelTimeline, res.events || [], async (eventId) => {
       return await sendMsg({ type: 'EXPLAIN', eventId });
     });

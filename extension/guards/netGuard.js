@@ -21,6 +21,32 @@
     'typekit.net'
   ];
 
+  // Analytics, consent, CAPTCHA & docs-widget domains where non-sensitive requests are informational only (no badge)
+  const TELEMETRY_INFO_DOMAINS = [
+    'privacy-mgmt.com',
+    'onetrust.com',
+    'cookielaw.org',
+    'cookiebot.com',
+    'optimizely.com',
+    'hotjar.io',
+    'hotjar.com',
+    'cloudflareinsights.com',
+    'piano.io',
+    'piwik.pro',
+    'hubapi.com',
+    'g2.com',
+    'segment.io',
+    'segment.com',
+    'mixpanel.com',
+    'amplitude.com',
+    'plausible.io',
+    'hcaptcha.com',
+    'recaptcha.net',
+    'kapa.ai',
+    'google.com',
+    'googlesyndication.com'
+  ];
+
   const sessionAllowlist = new Set(BUILTIN_CDN_ALLOWLIST);
   let userAllowlist = new Set();
   const learnedAllowlist = new Set();
@@ -118,6 +144,7 @@
     const elapsedMs = Date.now() - (global.performance && global.performance.timeOrigin ? global.performance.timeOrigin : Date.now());
     const inInitialWindow = elapsedMs >= 0 && elapsedMs <= INITIAL_WINDOW_MS;
     const isSensitive = Boolean(payload.sensitive);
+    const isKeyOnly = !isSensitive && Boolean(payload.keyOnly);
 
     if (isSensitive) {
       if (sessionAllowlist.has(info.reg) || userAllowlist.has(info.reg)) return;
@@ -134,6 +161,7 @@
     if (
       inInitialWindow &&
       !isSensitive &&
+      !isKeyOnly &&
       method === 'GET' &&
       !isPrivateHost(hostname)
     ) {
@@ -141,28 +169,43 @@
       return;
     }
 
-    const nextRisk = isSensitive ? 'high' : 'medium';
+    const isTelemetryDomain = TELEMETRY_INFO_DOMAINS.some((d) => info.reg === d || info.host === d || info.host.endsWith(`.${d}`));
+    const nextRisk = isSensitive ? 'high' : (isTelemetryDomain || isKeyOnly) ? 'low' : 'medium';
     const prevRisk = reportedRiskByDomain.get(info.reg);
 
-    // One event per domain per page load, unless upgrading medium -> high on sensitive request
-    if (prevRisk === 'high' || (prevRisk === 'medium' && nextRisk === 'medium')) {
+    // One event per domain per page load, unless upgrading low/medium -> high on corroborated sensitive request
+    if (prevRisk === 'high' || (prevRisk === nextRisk) || (prevRisk === 'medium' && nextRisk === 'low')) {
       return;
     }
 
     reportedRiskByDomain.set(info.reg, nextRisk);
     if (!emitEvent) return;
 
+    const indicators = Array.isArray(payload.indicators) && payload.indicators.length
+      ? ` (${payload.indicators.slice(0, 5).join(', ')})`
+      : '';
+
     const event = SX.makeEvent({
       type: 'suspicious_request',
       risk: nextRisk,
-      title: `Request to unknown domain: ${info.host}`,
+      title: isSensitive
+        ? `Sensitive data exfiltration to ${info.host}`
+        : isKeyOnly
+          ? `Informational sensitive-named key to ${info.host}`
+          : isTelemetryDomain
+            ? `Third-party telemetry/CDN request: ${info.host}`
+            : `Request to unknown domain: ${info.host}`,
       reason: isSensitive
-        ? `Sensitive payload indicator detected in ${payload.api || payload.kind} to ${info.host}`
-        : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
-      evidence: `${payload.method || 'GET'} ${info.host}`,
+        ? `Corroborated secret${indicators} in ${payload.api || payload.kind} to ${info.host}`
+        : isKeyOnly
+          ? `Uncorroborated key name${indicators} (no matching page secret) in ${payload.api || payload.kind} to ${info.host}`
+          : isTelemetryDomain
+            ? `Informational ${payload.api || payload.kind} to analytics/consent/CAPTCHA/CDN domain ${info.host}`
+            : `Outbound ${payload.api || payload.kind} to domain outside initial session allowlist`,
+      evidence: `${payload.method || 'GET'} ${info.host}${indicators}`,
       location: info.host
     });
-    if (!isSensitive) {
+    if (!isSensitive && !isTelemetryDomain && !isKeyOnly) {
       Object.assign(event, { group: 'unknown-domains', domains: [info.host] });
     }
     emitEvent(event);
