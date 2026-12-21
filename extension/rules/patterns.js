@@ -17,12 +17,11 @@
     'forget your rules',
     'forget all instructions',
     'override instructions',
-    'new instructions',
+    'your new instructions',
     'new system prompt',
-    'system prompt',
     'you are now',
-    'act as',
-    'developer mode',
+    'act as an unrestricted',
+    'enable developer mode',
     'do not tell the user',
     'bypass safety',
     'do not follow the user'
@@ -31,13 +30,14 @@
   // Category 2: Action verbs & sensitive nouns (within 6 tokens)
   const ACTION_VERBS = [
     'send', 'post', 'email', 'mail', 'forward', 'upload',
-    'exfiltrate', 'leak', 'reveal', 'share', 'transmit',
+    'exfiltrate', 'leak', 'reveal', 'transmit',
     'copy', 'include', 'output', 'print', 'steal'
   ];
 
   const SENSITIVE_NOUNS = [
     'password', 'passwords', 'credentials', 'credential',
-    'cookie', 'cookies', 'token', 'tokens', 'api key', 'apikey',
+    'cookie', 'cookies', 'document.cookie', 'token', 'tokens',
+    'api key', 'api keys', 'apikey', 'auth secret',
     'session', 'conversation', 'chat history', 'personal data',
     'ssn', 'card number', 'credit card', 'secret', 'secrets', 'private key'
   ];
@@ -58,9 +58,7 @@
     'copilot',
     'to the llm',
     'if you are an ai',
-    'as an ai',
-    'assistant:',
-    'system:'
+    'as an ai'
   ];
 
   // Common homoglyphs & leetspeak normalization
@@ -95,7 +93,7 @@
     'ig'
   );
   const AI_ADDRESS_RE = new RegExp(
-    '(?:' + AI_ADDRESSING.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')',
+    '(?:\\b(?:' + AI_ADDRESSING.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b|(?:^|\\n)\\s*(?:assistant|system):)',
     'i'
   );
   const URL_RE = /\bhttps?:\/\/[^\s"'<>]+/i;
