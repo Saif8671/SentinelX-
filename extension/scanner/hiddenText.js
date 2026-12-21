@@ -275,10 +275,46 @@
       }
     }
 
+    function areAdjacentHiddenSiblings(elA, elB) {
+      if (!elA || !elB || !elA.parentElement || elA.parentElement !== elB.parentElement) return false;
+      if ('nextSibling' in elA) {
+        let cur = elA.nextSibling;
+        while (cur && cur !== elB) {
+          if (cur.nodeType === 3 && (cur.nodeValue || '').trim().length > 0) return false;
+          if (cur.nodeType === 1 && !hiddenGroups.has(cur) && !isHidden(cur, styleCache, stats)) return false;
+          cur = cur.nextSibling;
+        }
+        return cur === elB;
+      }
+      const sibs = elA.parentElement.children;
+      if (Array.isArray(sibs)) {
+        const iA = sibs.indexOf(elA);
+        const iB = sibs.indexOf(elB);
+        if (iA !== -1 && iB > iA) {
+          for (let k = iA + 1; k < iB; k++) {
+            if (!hiddenGroups.has(sibs[k]) && !isHidden(sibs[k], styleCache, stats)) return false;
+          }
+          return true;
+        }
+      }
+      return false;
+    }
+
+    const mergedGroups = [];
+    for (const group of hiddenGroups.values()) {
+      const prev = mergedGroups[mergedGroups.length - 1];
+      if (prev && areAdjacentHiddenSiblings(prev.lastEl, group.el)) {
+        prev.texts.push(...group.texts);
+        prev.lastEl = group.el;
+      } else {
+        mergedGroups.push({ el: group.el, lastEl: group.el, reason: group.reason, texts: group.texts.slice() });
+      }
+    }
+
     const blocks = [];
     const minPoints = REAL_SITE_MIN_POINTS;
 
-    for (const group of hiddenGroups.values()) {
+    for (const group of mergedGroups) {
       const combined = group.texts.join(' ').trim();
       if (combined.length < 15) continue;
       const { totalPoints, allHits } = scoreTextWithBase64(combined);

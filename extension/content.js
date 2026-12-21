@@ -79,18 +79,31 @@
     SX.handleSignal(payload);
   }
 
+  let handshakeDone = false;
   function onPortInit(e) {
+    if (handshakeDone) return;
     if (e.source !== window || !e.data || e.data.source !== '__sx_port') return;
-    const port = e.ports && e.ports[0];
-    if (!port) return;
-    window.removeEventListener('message', onPortInit);
+    if (!e.ports || e.ports.length !== 1) return;
+    const port = e.ports[0];
+    if (typeof MessagePort !== 'undefined' && !(port instanceof MessagePort)) return;
+
+    e.stopImmediatePropagation();
+    handshakeDone = true;
+    window.removeEventListener('message', onPortInit, true);
     port.onmessage = (msgEvt) => {
       if (!msgEvt || !msgEvt.data || msgEvt.data.source !== BRIDGE_SOURCE) return;
       handleBridgePayload(msgEvt.data.payload);
     };
   }
-  window.addEventListener('message', onPortInit);
+  window.addEventListener('message', onPortInit, true);
   window.dispatchEvent(new CustomEvent('__sx_ready'));
+  // Fail closed: if handshake hasn't completed within 100ms, expire listener and reject late ports
+  setTimeout(() => {
+    if (!handshakeDone) {
+      handshakeDone = true;
+      window.removeEventListener('message', onPortInit, true);
+    }
+  }, 100);
 
   // 3) Lifecycle: nothing runs before DOMContentLoaded; scan on DOMContentLoaded + load + observer
   function onFinding(event) {
@@ -105,17 +118,28 @@
 
   function runScan() {
     if (!document.body || typeof SX.scanPage !== 'function') return;
-    if (typeof SX.scanPageChunked === 'function') {
-      SX.scanPageChunked(document.body, onFinding, () => {
-        if (typeof SX.startObserver === 'function') {
-          SX.startObserver(onFinding);
+    const markId = `sx-scan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (typeof performance !== 'undefined' && performance.mark) {
+      performance.mark(`${markId}-start`);
+    }
+    const finishMark = () => {
+      if (typeof performance !== 'undefined' && performance.mark && performance.measure) {
+        try {
+          performance.mark(`${markId}-end`);
+          performance.measure('sentinelx-runScan', `${markId}-start`, `${markId}-end`);
+        } catch {
+          // Ignore measure errors
         }
-      });
-    } else {
-      SX.scanPage(document.body, onFinding);
+      }
       if (typeof SX.startObserver === 'function') {
         SX.startObserver(onFinding);
       }
+    };
+    if (typeof SX.scanPageChunked === 'function') {
+      SX.scanPageChunked(document.body, onFinding, finishMark);
+    } else {
+      SX.scanPage(document.body, onFinding);
+      finishMark();
     }
   }
 
