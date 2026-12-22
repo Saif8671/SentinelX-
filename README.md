@@ -70,14 +70,13 @@ For each stored event, the session score is `max(0, 100 - 25*high - 10*medium - 
 
 Detection events are stored per tab in `chrome.storage.session`, with a maximum of 200 events. Extension settings are stored separately in browser storage. SentinelX never stores, logs, or sends form values, passwords, cookies, or request bodies; network and form signals contain metadata and booleans only.
 
-If **Allow AI explanations** is enabled and the user clicks **Explain with AI**, the extension sends only a snippet up to 500 characters, the event category, and the matching rule to the local backend URL. It sends no cookies and uses credentials omission. AI explanations are off by default. When the backend is unavailable, the extension uses local template explanations.
+**Allow AI explanations** is on by default, and nothing is sent until the user clicks **Explain with AI**. Then the extension sends only a snippet up to 500 characters, the event category, and the matching rule to the backend URL set in `extension/config.js` (default `http://localhost:8000`). It sends no cookies and uses credentials omission. When the backend is unavailable, the extension uses local template explanations.
 
 ## 7. Permissions
 
 - `storage`: store per-tab session events and extension settings.
 - `clipboardWrite`: write the result of **Copy clean text** to the clipboard.
 - `webRequest` & `declarativeNetRequest`: unspoofable service-worker network telemetry and optional `warn` / `block` / `redact` policies.
-- `management`: optional Extension Risk Auditor (`AUDIT_EXTENSIONS`) to flag over-privileged extensions.
 - `<all_urls>` host permission: run the page-world hooks, scanners, and guards across all frames.
 
 ## 8. Known limits
@@ -88,6 +87,7 @@ If **Allow AI explanations** is enabled and the user clicks **Explain with AI**,
 - Detection is rule/heuristic-based (`patterns.js` + `semantic.js`), so novel paraphrased attacks can still evade.
 - The allowlist is heuristic.
 - Full details: [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
+- The free Render plan sleeps after idle, so the first Explain with AI after a pause can show the built-in text.
 
 ## 9. Backend & Landing Page
 
@@ -105,6 +105,8 @@ uvicorn main:app --host 0.0.0.0 --port 8000
 Edit `backend/.env` and set `SENTINELX_API_KEY` to any long random value for local testing; use the same value in the `X-API-Key` header. `/explain` returns HTTP 401 without it. Never commit `.env`.
 
 The endpoint is `POST /explain`. Its request has `snippet` (maximum 500 characters), `category`, and optional `rule`. Its response has `explanation`, `severity_hint`, and `advice`. By default, the upstream LLM settings use OpenAI chat completions with model `gpt-4o-mini`. To use Groq, set all three variables in `.env`: `LLM_API_KEY=YOUR_FAKE_GROQ_KEY`, `LLM_API_URL=https://api.groq.com/openai/v1/chat/completions`, and `LLM_MODEL=openai/gpt-oss-20b` (use any model your Groq account can access; this one worked on a free account). Without `LLM_API_KEY`, or if the LLM call fails, `/explain` returns the built-in category template.
+
+There is also `POST /semantic` (same `X-API-Key` header). It takes a `snippet` (maximum 500 characters) and returns `score`, `match` and `suspicious`, using a light keyword scorer. It is not connected to the extension.
 
 Example from PowerShell (replace `YOUR_FAKE_KEY` with the value you set in `.env`). The JSON is piped in because PowerShell strips the double quotes when JSON is passed with `-d`:
 
