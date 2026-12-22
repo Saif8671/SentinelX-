@@ -59,6 +59,9 @@
     if (/\bghp_[A-Za-z0-9]{20,}\b/.test(text)) {
       return { found: true, hit: true, kind: 'GitHub token (ghp_)', risk: 'high' };
     }
+    if (/\bgsk_[A-Za-z0-9]{20,}\b/.test(text)) {
+      return { found: true, hit: true, kind: 'Groq API key (gsk_)', risk: 'high' };
+    }
     if (/\bAIza[0-9A-Za-z_-]{20,}\b/.test(text)) {
       return { found: true, hit: true, kind: 'Google API key (AIza)', risk: 'high' };
     }
@@ -70,6 +73,9 @@
     }
     if (hasLuhnCard(text)) {
       return { found: true, hit: true, kind: 'payment card number', risk: 'high' };
+    }
+    if (/(?:api[_-]?key|secret|token)\s*[:=]\s*['"]?[A-Za-z0-9_-]{16,}/i.test(text)) {
+      return { found: true, hit: true, kind: 'key or token assignment', risk: 'medium' };
     }
     if (/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/.test(text)) {
       return { found: true, hit: true, kind: 'email address', risk: 'medium' };
