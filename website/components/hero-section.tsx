@@ -37,7 +37,7 @@ export function HeroSection() {
         <div aria-label="SentinelX local browser defense status" className="mx-auto w-full max-w-lg rounded-xl border border-border bg-card p-5 shadow-2xl shadow-primary/10 md:p-7">
           <div className="flex items-center justify-between border-b border-border pb-4">
             <div className="flex items-center gap-3">
-              <div className="flex size-10 items-center justify-center rounded-lg bg-primary/15 text-primary"><ShieldCheck className="size-5" /></div>
+              <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10"><img src="/icon.svg" alt="SentinelX" className="size-7" /></div>
               <div><p className="font-mono text-sm font-semibold text-foreground">SENTINELX / LIVE</p><p className="text-xs text-muted-foreground">Browser-native defense</p></div>
             </div>
             <span className="rounded-full border border-primary/40 px-2.5 py-1 font-mono text-[11px] text-primary">ON DEVICE</span>

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useState } from "react"
-import { Menu, ShieldCheck, X } from "lucide-react"
+import { Menu, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
 const links = [
@@ -17,9 +17,8 @@ export function Navbar() {
   return (
     <nav aria-label="Main navigation" className="fixed inset-x-0 top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-        <a href="#top" aria-label="SentinelX home" className="flex items-center gap-2 text-xl font-bold text-foreground">
-          <ShieldCheck className="size-5 text-primary" />
-          <span>Sentinel<span className="text-primary">X</span></span>
+        <a href="#top" aria-label="SentinelX home" className="flex items-center">
+          <img src="/sentinelx-logo.png" alt="SentinelX" className="h-7 w-auto" />
         </a>
         <div className="hidden items-center gap-7 md:flex">
           {links.map((link) => <a key={link.href} href={link.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">{link.label}</a>)}

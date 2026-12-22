@@ -9,6 +9,13 @@ export const metadata: Metadata = {
   title: "SentinelX — Browser-Native AI Security",
   description: "Stop prompt injections, agent hijacks, and GenAI data leaks inside Chrome with SentinelX browser-native security.",
   generator: "v0.app",
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-dark-32x32.png", sizes: "32x32", type: "image/png" },
+    ],
+    apple: "/apple-icon.png",
+  },
 }
 
 const orbitron = Orbitron({
