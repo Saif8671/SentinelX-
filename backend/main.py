@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from starlette.responses import JSONResponse
 
 from explain import explain_snippet
+from semantic import build_router
 
 load_dotenv(Path(__file__).resolve().parent / ".env", override=True)
 
@@ -79,6 +80,7 @@ async def require_api_key(
         raise HTTPException(status_code=429, detail="Rate limit exceeded")
     bucket.append(now)
 
+app.include_router(build_router(require_api_key))
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_, exc: RequestValidationError):
