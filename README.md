@@ -70,7 +70,7 @@ For each stored event, the session score is `max(0, 100 - 25*high - 10*medium - 
 
 Detection events are stored per tab in `chrome.storage.session`, with a maximum of 200 events. Extension settings are stored separately in browser storage. SentinelX never stores, logs, or sends form values, passwords, cookies, or request bodies; network and form signals contain metadata and booleans only.
 
-**Allow AI explanations** is on by default, and nothing is sent until the user clicks **Explain with AI**. Then the extension sends only a snippet up to 500 characters, the event category, and the matching rule to the backend URL set in `extension/config.js` (default `http://localhost:8000`). It sends no cookies and uses credentials omission. When the backend is unavailable, the extension uses local template explanations.
+**Allow AI explanations** is off by default. When the user turns it on in Settings, nothing is sent until they click **Explain with AI**. Then the extension sends only a snippet up to 500 characters, the event category, and the matching rule to the backend URL set in `extension/config.js` (default `http://localhost:8000`). It sends no cookies and uses credentials omission. When the backend is unavailable, the extension uses local template explanations.
 
 ## 7. Permissions
 
