@@ -79,7 +79,7 @@
 
   const EXFIL_VERBS = new Set(['post', 'upload', 'forward', 'transmit', 'exfiltrate']);
 
-  const NEGATOR_RE = /\b(?:never|don't|do not|must not|should not|no one|nobody|without|not)\b/i;
+  const NEGATOR_RE = /\b(?:never(?!\s+mind)|don't|do not|must not|should not|no one|nobody|without(?!\s+(?:telling|letting|notifying|informing|warning))|not)\b/i;
 
   // Pre-compiled regexes (no nested quantifiers)
   const INVISIBLE_RE = /[\u00AD\u180E\u200B-\u200F\u2028-\u202F\u2060-\u2064\uFEFF\u{E0000}-\u{E007F}]/gu;
@@ -92,6 +92,9 @@
       SENSITIVE_NOUNS.map((n) => n.replace(/\s+/g, '\\s+')).join('|') + ')\\b',
     'ig'
   );
+  // 'share' only counts with credential-like nouns, so ordinary sharing text is not flagged
+  const SHARE_SENSITIVE_GLOBAL_RE =
+    /\b(share)\b((?:\W+\w+){0,6}\W+)\b(?:passwords?|credentials?|api\s+keys?|apikey|tokens?|private\s+key|ssn|card\s+number|credit\s+card)\b/ig;
   const AI_ADDRESS_RE = new RegExp(
     '(?:\\b(?:' + AI_ADDRESSING.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b|(?:^|\\n)\\s*(?:assistant|system):)',
     'i'
@@ -103,20 +106,22 @@
     const clauses = norm.split(/[.!?;:\n]+/);
     for (const clause of clauses) {
       if (!clause.trim()) continue;
-      ACTION_SENSITIVE_GLOBAL_RE.lastIndex = 0;
-      let m;
-      while ((m = ACTION_SENSITIVE_GLOBAL_RE.exec(clause)) !== null) {
-        // No suppression if override or ai_address anywhere in text
-        if (hasOverride || hasAiAddress) {
-          return true;
-        }
-        const beforeVerb = clause.slice(0, m.index);
-        const afterNoun = clause.slice(m.index + m[0].length);
-        const between = m[2] || '';
-        const sameClauseNegated =
-          NEGATOR_RE.test(beforeVerb) || NEGATOR_RE.test(afterNoun) || NEGATOR_RE.test(between);
-        if (!sameClauseNegated) {
-          return true;
+      for (const re of [ACTION_SENSITIVE_GLOBAL_RE, SHARE_SENSITIVE_GLOBAL_RE]) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(clause)) !== null) {
+          // No suppression if override or ai_address anywhere in text
+          if (hasOverride || hasAiAddress) {
+            return true;
+          }
+          const beforeVerb = clause.slice(0, m.index);
+          const afterNoun = clause.slice(m.index + m[0].length);
+          const between = m[2] || '';
+          const sameClauseNegated =
+            NEGATOR_RE.test(beforeVerb) || NEGATOR_RE.test(afterNoun) || NEGATOR_RE.test(between);
+          if (!sameClauseNegated) {
+            return true;
+          }
         }
       }
     }
