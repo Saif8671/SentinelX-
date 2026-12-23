@@ -1,28 +1,22 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <title>SentinelX</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20width%3D%2226%22%20height%3D%2228%22%20viewBox%3D%220%200%2024%2026%22%20fill%3D%22none%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Cpath%20d%3D%22M12%202L3%206V12.5C3%2018.2%206.8%2023.4%2012%2024.8C17.2%2023.4%2021%2018.2%2021%2012.5V6L12%202Z%22%20stroke%3D%22%23FF2438%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3Cpath%20d%3D%22M8.5%2013L11%2015.5L16%2010.5%22%20stroke%3D%22%23FF2438%22%20stroke-width%3D%222.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="popup.css" />
-  <script src="theme.js"></script>
 </head>
 <body>
   <div class="app">
-    <header class="header">
-      <div class="brand">
-        <div class="logo" aria-hidden="true">
-          <svg width="21" height="24" viewBox="0 0 64 64" preserveAspectRatio="none">
-            <path class="logo-shield" fill="#FFFFFF" d="M32 0C40 1 51 4 59 6q4 1.5 4.3 6C65 38 52 55 36 63q-4 2-8 0C12 55-1 38 .7 12Q1 7.5 5 6C13 4 24 1 32 0Z"/>
-            <path class="logo-check" fill="none" stroke="#0F172A" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" d="M22 29l8 7 14-13"/>
-          </svg>
-        </div>
-        <div class="brand-name">SentinelX</div>
+    <header class="header" style="background:#0B0F19">
+      <div class="brand" style="flex-direction:column;align-items:flex-start;gap:4px">
+        <div style="display: inline-flex; align-items: center; gap: 10px;"><svg width="26" height="28" viewBox="0 0 24 26" fill="none" xmlns="http://w3.org"><path d="M12 2L3 6V12.5C3 18.2 6.8 23.4 12 24.8C17.2 23.4 21 18.2 21 12.5V6L12 2Z" stroke="#FF2438" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M8.5 13L11 15.5L16 10.5" stroke="#FF2438" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span style="font-family: 'Inter', 'Segoe UI', Roboto, sans-serif; font-weight: 800; font-size: 22px; letter-spacing: -0.5px; line-height: 1;"><span style="color: #FFFFFF;">Sentinel</span><span style="color: #FF2438;">X</span></span></div>
+        <div class="brand-sub" style="color:#94A3B8">Session safety</div>
       </div>
       <div class="score-wrap">
         <div id="score-ring" class="score-ring safe">
           <span id="score-value">100</span>
         </div>
-        <div class="brand-sub">Session safety</div>
       </div>
     </header>
 
@@ -40,9 +34,9 @@
           <label class="toggle-row">
             <div>
               <div class="setting-title">Dark mode</div>
-              <div class="setting-desc">Switch between the dark and light theme.</div>
+              <div class="setting-desc">Switch between the light and dark themes.</div>
             </div>
-            <input type="checkbox" id="toggle-theme" checked aria-label="Dark mode" />
+            <input type="checkbox" id="toggle-theme" class="switch" role="switch" />
           </label>
         </div>
         <div class="setting-card">
@@ -51,7 +45,7 @@
               <div class="setting-title">Allow AI explanations</div>
               <div class="setting-desc">Sends only the flagged snippet (max 500 chars) to the backend when you click "Explain with AI".</div>
             </div>
-            <input type="checkbox" id="toggle-ai-explain" />
+            <input type="checkbox" id="toggle-ai-explain" class="switch" role="switch" />
           </label>
         </div>
         <div class="setting-card">
@@ -59,7 +53,6 @@
           <div class="setting-desc">Clear all detected events for the current tab.</div>
           <button id="btn-clear-data" class="btn btn-danger" type="button">Clear session data</button>
         </div>
-        <p class="privacy-note">Privacy Note: Scans happen locally on your device. With AI explanations on, clicking "Explain with AI" sends the flagged snippet (max 500 characters) to our server.</p>
       </section>
     </main>
 
