@@ -7,7 +7,7 @@ const features = [
   { title: "Universal GenAI & File DLP", description: "Monitors AI SaaS apps and LLM API endpoints, masking API keys, PII, and sensitive file uploads (.env, .pem, CSVs) before they leave your tab.", icon: FileWarning },
   { title: "On-Device Semantic Classifier", description: "Zero-dependency local semantic scorer catches paraphrased prompt injections and proprietary source code or SQL leaks without sending raw text to the cloud.", icon: Braces },
   { title: "Agentic \"Rule of Two\" Gate", description: "Detects synthetic agent clicks (isTrusted === false) and enforces Human-in-the-Loop approval before an agent submits forms or grants OAuth after reading untrusted DOM.", icon: Bot },
-  { title: "Extension Risk Auditor", description: "Inventories installed browser extensions via chrome.management and flags over-privileged combinations like <all_urls> + cookies.", icon: ShieldCheck },
+  { title: "Form Tampering Guard", description: "Detects when a form's submit target is changed to another site and warns you before sending, with Cancel or Continue anyway.", icon: ShieldCheck },
 ]
 
 export function FeaturesSection() {

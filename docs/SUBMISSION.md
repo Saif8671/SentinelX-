@@ -35,7 +35,7 @@ SentinelX uses a **hybrid architecture**—fast, deterministic, offline-capable 
 
 1. **Two-World MV3 Extension + Service-Worker Enforcement (`extension/`):**
    - **Page-world hooks (`injected.js`):** Wraps `fetch`, `XMLHttpRequest`, `navigator.sendBeacon`, `WebSocket`, `EventSource`, and `HTMLFormElement.submit`/`requestSubmit`, emitting metadata-only boolean sensitivity signals via `window.postMessage`.
-   - **Service-worker enforcement (`background.js`):** Uses `chrome.webRequest` for unspoofable outbound request telemetry, `chrome.declarativeNetRequest` for `warn` / `block` / `redact` network policies, `chrome.management` for the Extension Risk Auditor, and per-tab `chrome.storage.session` storage (capped at 200 events/tab) with score calculation (`max(0, 100 - 25*high - 10*medium - 3*low)`).
+   - **Service-worker enforcement (`background.js`):** Uses `chrome.webRequest` for unspoofable outbound request telemetry, `chrome.declarativeNetRequest` for `warn` / `block` / `redact` network policies, and per-tab `chrome.storage.session` storage (capped at 200 events/tab) with score calculation (`max(0, 100 - 25*high - 10*medium - 3*low)`).
    - **Full-frame & Shadow DOM Scanners (`content.js`, `hiddenText.js`, `unicode.js`):** Runs across `all_frames: true` and open Shadow DOMs with chunked idle scanning (`>2000` elements) and SPA `history.pushState`/`replaceState` route resets.
    - **Guards (`formGuard.js`, `netGuard.js`, `pasteGuard.js`, `agentGuard.js`):**
      - `pasteGuard.js` + `aiRegistry.js`: Monitors 40+ AI SaaS domains and LLM API endpoints for sensitive clipboard pastes (with one-click `[REDACTED]` masking) and sensitive file uploads/drops.

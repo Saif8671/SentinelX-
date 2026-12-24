@@ -24,7 +24,6 @@
   - `host_permissions: ["<all_urls>"]`: Required so DOM scanners and guards run on arbitrary web pages.
 - **P0/P1 Startup Expansion (Approved):**
   - `webRequest` & `declarativeNetRequest`: Required for unspoofable network observation and Warn/Block policy enforcement in the MV3 service worker.
-  - `management`: Required for the Extension Risk Auditor to inventory installed extensions and flag over-privileged permission combinations.
 
 ## 3. Cross-Owner Audit
 - **Extension Core & Rules:** `patterns.test.js` (52/52 PASS), `risk.test.js` (25/25 PASS), `paste.test.js` (15/15 PASS), `tests/export.test.js` (PASS), `tests/chunked.test.js` (PASS).
