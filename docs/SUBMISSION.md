@@ -13,7 +13,7 @@
 ---
 
 ## 3. Links & Deliverables
-- **Public Demo Video (≤ 3 minutes):** `[TODO: Paste YouTube / Vimeo URL]` *(Script ready in [`demo/demo-script.md`](../demo/demo-script.md))*
+- **Public Demo Video (≤ 3 minutes):** https://drive.google.com/file/d/1eGM3YruTWNrIIYQ8g2J1qbAaKFVoDniS/view?usp=sharing *(Script in [`demo/demo-script.md`](../demo/demo-script.md))*
 - **GitHub Repository:** `https://github.com/Saif8671/SentinelX-` *(if private, share with `team@forgehacks.dev`)*
 - **Live Testing / Deployment Link:** https://website-theta-three-58.vercel.app *(Backend API: https://sentinelx-6yrm.onrender.com/health)*
 
