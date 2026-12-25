@@ -1,5 +1,5 @@
 // SentinelX MV3 Background Service Worker
-importScripts('config.js', 'rules/templates.js', 'rules/risk.js');
+importScripts('config.js', 'rules/templates.js', 'rules/risk.js', 'redirectFlag.js');
 
 const MAX_EVENTS_PER_TAB = 200;
 const EXPLAIN_TIMEOUT_MS = 10000;
@@ -512,7 +512,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         case 'GET_EVENTS': {
           const tabId = await activeTabId();
-          const events = await getEvents(tabId);
+          let events = await getEvents(tabId);
+          try {
+            const tab = tabId != null ? await chrome.tabs.get(tabId) : null;
+            const rd = tabId != null && self.SentinelXRedirect ? await self.SentinelXRedirect.getEvent(tabId, tab && tab.url) : null;
+            if (rd) events = events.concat(rd);
+          } catch {}
           const { score, counts } = scoreOf(events);
           const degData = tabId != null ? await chrome.storage.session.get(degradedKey(tabId)) : {};
           const degraded = Boolean(degData[degradedKey(tabId)]);
