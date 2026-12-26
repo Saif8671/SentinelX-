@@ -18,7 +18,8 @@ SentinelX is a **detection and warning tool** for supported browser scenarios, n
 |---|---|---|
 | `fetch`, `XMLHttpRequest`, `navigator.sendBeacon`, `WebSocket`, `EventSource` | **Detected** | Hooked in `injected.js` + unspoofable `chrome.webRequest` & `declarativeNetRequest` (`warn`/`block`/`redact`) |
 | Standard form `submit`, `formaction`, `form.submit()`, synthetic agent clicks | **Detected** | Intercepted on DOM `submit`; synthetic actions (`isTrusted=false`) gated by `agentGuard.js` HITL modal |
-| `Image().src`, `window.open`, `link[rel=prefetch]`, `Worker` `fetch`, `RTCPeerConnection` | **Missed** | Not hooked in `injected.js` |
+| `window.open`, `link[rel=prefetch]`, `Worker` `fetch`, `RTCPeerConnection` | **Missed** | Not hooked in `injected.js` |
+| `Image().src` | **Partial** | `img.src = ...` and `new Image().src` are hooked for sensitive URLs; `img.setAttribute('src', ...)` is not hooked (tested) |
 | Page-world bridge spoofing / pre-`document_start` caching | **Mitigated** | `chrome.webRequest` in `background.js` observes requests independently of `MAIN`-world JS |
 | Early-window learning (first 2 s) | **Partial** | A non-sensitive `GET` to a public domain in the first 2 seconds is learned silently and raises no event. Sensitive requests, non-`GET` requests, and `localhost` or private-range hosts are never learned, except for domains already on the built-in, page, backend or user allowlist |
 | Sensitivity check | **Body + URL query** | Inspects `fetch`/`XHR`/`sendBeacon` bodies, form inputs, and URL query strings (`Blob`/`ArrayBuffer` >4KB flagged) |

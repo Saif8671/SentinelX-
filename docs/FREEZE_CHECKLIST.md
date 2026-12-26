@@ -5,7 +5,7 @@
 
 ## Checklist
 - [x] Extension icons (`extension/icons/icon16.png`, `icon48.png`, `icon128.png`) generated and wired in `manifest.json`
-- [x] `design/` and `demo/` assets populated (`design/brand-tokens.json`, `demo/demo-script.md`)
+- [x] `design/` and `demo/` assets populated (`design/brand-tokens.json`)
 - [x] Automated unit tests passing (`patterns.test.js` 52/52, `risk.test.js` 25/25, `paste.test.js` 15/15, `export.test.js`, `chunked.test.js`)
 - [x] Backend `/explain` endpoint tested (`health`, auth `401`, template fallback `200`)
 - [x] Privacy, permission, and cross-owner audits documented (`docs/AUDIT_REPORT.md`)
