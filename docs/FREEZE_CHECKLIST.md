@@ -14,4 +14,4 @@
 - [x] Project landing page & live `/api/explain` simulator (`website/app/page.tsx`, `website/app/api/explain/route.ts`)
 - [x] Live Chrome smoke test (`docs/smoke-test.md`) and real-site verification (`example.com`, `news.ycombinator.com`, `github.com/Saif8671/SentinelX-`)
 - [x] ForgeHacks submission document (`docs/SUBMISSION.md`)
-- [ ] Final freeze tag created on `main` (24 Dec 2026)
+- [x] Final freeze tag created on `main` (26 Dec 2026)
