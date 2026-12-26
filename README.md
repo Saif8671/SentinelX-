@@ -211,6 +211,6 @@ Do not include passwords, cookies, form values or live secrets in reports.
 | **Saif** | Lead and Extension Architecture |
 | **Razan** | Backend and Security Fixes |
 | **Nabila** | Frontend |
-| **Shakir** | Documentation and Demo |
+| **Shakir** | Documentation & Demo Video |
 
 Licensed under the **MIT License**. See [LICENSE](LICENSE).
