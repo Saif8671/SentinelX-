@@ -240,13 +240,13 @@
   function handleFileChange(e) {
     const t = e && e.target;
     if (t && t.tagName === 'INPUT' && t.type === 'file' && t.files) {
-      inspectFiles(t.files, 'upload');
+      void inspectFiles(t.files, 'upload');
     }
   }
 
   function handleDrop(e) {
     if (e && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
-      inspectFiles(e.dataTransfer.files, 'drop');
+      void inspectFiles(e.dataTransfer.files, 'drop');
     }
   }
 

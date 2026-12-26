@@ -82,7 +82,7 @@
   let handshakeDone = false;
   function onPortInit(e) {
     if (handshakeDone) return;
-    if (e.source !== window || !e.data || e.data.source !== '__sx_port') return;
+    if (e.source !== window || e.origin !== window.location.origin || !e.data || e.data.source !== '__sx_port') return;
     if (!e.ports || e.ports.length !== 1) return;
     const port = e.ports[0];
     if (typeof MessagePort !== 'undefined' && !(port instanceof MessagePort)) return;

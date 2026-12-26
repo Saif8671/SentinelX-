@@ -401,7 +401,7 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
       const hasSensitiveQuery = SENSITIVE_QUERY_RE.test(details.url);
       if (!hasSensitiveQuery && details.type !== 'websocket') return;
 
-      (async () => {
+      void (async () => {
         try {
           const tab = await chrome.tabs.get(details.tabId).catch(() => null);
           const tabOrigin = tab && tab.url ? new URL(tab.url).hostname.toLowerCase() : '';
@@ -437,7 +437,7 @@ if (chrome.webRequest && chrome.webRequest.onBeforeRequest) {
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (changeInfo.status === 'loading' && changeInfo.url) {
     const nextBase = stripHash(changeInfo.url);
-    withTabLock(tabId, async () => {
+    void withTabLock(tabId, async () => {
       const data = await chrome.storage.session.get([pageKey(tabId), urlKey(tabId)]);
       const storedPage = data[pageKey(tabId)];
       const prevBase = data[urlKey(tabId)];
@@ -457,7 +457,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 chrome.tabs.onActivated.addListener((activeInfo) => {
   if (activeInfo && activeInfo.tabId != null) {
-    updateBadge(activeInfo.tabId);
+    void updateBadge(activeInfo.tabId);
   }
 });
 
@@ -470,7 +470,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return false;
   }
 
-  (async () => {
+  void (async () => {
     try {
       switch (msg.type) {
         case 'ADD_EVENT': {

@@ -17,7 +17,10 @@
     try {
       const ch = new MessageChannel();
       bridgePort = ch.port1;
-      window.postMessage({ source: '__sx_port' }, '*', [ch.port2]);
+      const targetOrigin = window.location.origin && window.location.origin !== 'null'
+        ? window.location.origin
+        : window.location.href;
+      window.postMessage({ source: '__sx_port' }, targetOrigin, [ch.port2]);
       while (pendingSignals.length > 0) {
         bridgePort.postMessage({ source: SOURCE, payload: pendingSignals.shift() });
       }
@@ -475,7 +478,7 @@
           } catch {
             // Never break image loading
           }
-          return imgDesc.set.call(this, val);
+          imgDesc.set.call(this, val);
         }
       });
     }

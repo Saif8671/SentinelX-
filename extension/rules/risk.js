@@ -83,7 +83,7 @@
    */
   function riskFromPoints(points, hidden = true) {
     const n = Number.isFinite(Number(points)) ? Math.max(0, Number(points)) : 0;
-    const isHidden = hidden === undefined ? true : Boolean(hidden);
+    const isHidden = Boolean(hidden);
     const rules = isHidden ? RISK_TABLE.hidden : RISK_TABLE.visibleUnicode;
     for (const row of rules) {
       if (n >= row.min) return row.risk;

@@ -133,7 +133,7 @@ async def _request_llm_explanation(
         data = resp.json()
         content = str(data["choices"][0]["message"]["content"] or "").strip()
         if content.startswith("```"):
-            content = re.sub(r"^```(?:json)?\s*|\s*```$", "", content, flags=re.IGNORECASE).strip()
+            content = re.sub(r"(?:^```(?:json)?\s*)|(?:\s*```$)", "", content, flags=re.IGNORECASE).strip()
         parsed = json.loads(content)
         result = {
             "explanation": str(parsed.get("explanation") or "").strip(),

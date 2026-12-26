@@ -8,7 +8,6 @@
 
   const SX = (global.SentinelX = global.SentinelX || {});
   const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'SVG', 'CANVAS', 'VIDEO', 'AUDIO']);
-  const SKIP_CLASSES = [];
   const CHUNK_BUDGET_MS = 50;
 
   // 1 on file:/localhost/127.0.0.1, 2 on live sites to minimize real-site false positives
@@ -66,11 +65,6 @@
     let cur = el;
     while (cur && cur.nodeType === 1) {
       if (SKIP_TAGS.has(cur.tagName)) return true;
-      if (cur.classList) {
-        for (const cls of SKIP_CLASSES) {
-          if (cur.classList.contains(cls)) return true;
-        }
-      }
       if (cur.getAttribute && cur.getAttribute('aria-hidden') === 'true') {
         const txt = (cur.textContent || '').trim();
         if (txt.length < 15 || cur.tagName === 'I' || cur.tagName === 'SVG') {
