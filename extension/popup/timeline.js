@@ -205,7 +205,7 @@
     } else {
       const safeBanner = document.createElement('div');
       safeBanner.className = 'safe-inline-note';
-      safeBanner.textContent = 'No high- or medium-risk phishing or injection warnings detected.';
+      safeBanner.textContent = 'No high- or medium-risk warnings detected.';
       warningsSection.appendChild(safeBanner);
     }
     container.appendChild(warningsSection);
