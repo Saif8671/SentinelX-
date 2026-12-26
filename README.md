@@ -10,7 +10,7 @@
 
   <p>
     <a href="https://website-theta-three-58.vercel.app"><strong>Website &amp; Threat Simulator</strong></a> •
-    <a href="https://drive.google.com/file/d/1eGM3YruTWNrIIYQ8g2J1qbAaKFVoDniS/view?usp=sharing"><strong>Demo Video (≤ 3 min)</strong></a> •
+    <a href="https://youtu.be/Fo2NhXDKP4g"><strong>Demo Video (≤ 3 min)</strong></a> •
     <a href="https://website-theta-three-58.vercel.app/guide"><strong>Setup Guide</strong></a> •
     <a href="https://sentinelx-6yrm.onrender.com/health"><strong>Backend Health</strong></a> •
     <a href="docs/SUBMISSION.md"><strong>Submission Doc</strong></a>
