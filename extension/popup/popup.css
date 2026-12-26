@@ -456,3 +456,5 @@ html, body {
 .btn-secondary { background: #E2E8F0; color: var(--text); }
 .btn-danger { background: var(--high); color: #fff; margin-top: 10px; width: 100%; }
 .btn-active { background: var(--high); color: #fff; }
+
+[data-theme="dark"] .btn-secondary { background: #1e293b; color: #e2e8f0; }
